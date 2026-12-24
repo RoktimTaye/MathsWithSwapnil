@@ -1,0 +1,126 @@
+/* Hallmark v2.0.0 | theme: sheryians-obsidian-red-white (light + dark) | deal: custom */
+/* Critique: Full day (white & crimson red) and dark (obsidian & crimson red) token system toggled via AnimatedThemeToggler view transition. */
+:root {
+  color-scheme: light;
+
+  /* Spacing scale */
+  --space-3xs: 2px;
+  --space-2xs: 4px;
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 36px;
+  --space-2xl: 56px;
+  --space-3xl: 88px;
+  --space-4xl: 120px;
+
+  /* Type scale */
+  --text-xs: 0.8125rem;
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+  --text-3xl: 2.25rem;
+  --text-display: clamp(2.5rem, 4.9vw, 4.1rem);
+  --text-section: clamp(1.95rem, 3.6vw, 2.95rem);
+  --text-title: clamp(1.25rem, 1vw + 0.9rem, 1.65rem);
+  --text-lead: clamp(1.0625rem, 0.4vw + 0.95rem, 1.2rem);
+
+  /* Fonts (populated by next/font/google CSS variables on <html>) */
+  --font-display: var(--font-bricolage), ui-sans-serif, sans-serif;
+  --font-body: var(--font-manrope), ui-sans-serif, sans-serif;
+  --font-italic: var(--font-instrument-serif), Georgia, serif;
+  --tracking-display: -0.035em;
+  --display-weight: 700;
+
+  /* Light (Day) Brand palette — Crisp White & Crimson Red */
+  --color-paper: #fffcfc;
+  --color-paper-2: #fff4f5;
+  --color-paper-3: #f7f0f1;
+  --color-surface-card: #ffffff;
+  --color-ink: #121215;
+  --color-ink-2: #2f2c2d;
+  --color-muted: #5c5757;
+  --color-rule: #eadcdf;
+  --color-rule-2: #d8c8ca;
+  --color-accent: #c8102e;
+  --color-accent-deep: #9e0b23;
+  --color-accent-soft: rgb(200 16 46 / 10%);
+  --color-accent-ink: #fffbfa;
+  --color-collage-bg: #141418;
+  --color-collage-card: #1d1d22;
+  --color-collage-ink: #faf7f7;
+  --color-collage-muted: #b0abb0;
+  --color-collage-rule: #2c2c34;
+  --color-check: #16a34a;
+  --color-cross: #c8102e;
+  --color-focus: #121215;
+  --color-header-blur: rgb(255 252 252 / 90%);
+  --color-white-line: rgb(18 18 21 / 14%);
+  --color-white-soft: rgb(18 18 21 / 6%);
+  --color-overlay-soft: rgb(6 6 8 / 38%);
+  --color-overlay-mid: rgb(6 6 8 / 52%);
+  --color-overlay-deep: rgb(6 6 8 / 72%);
+  --color-overlay-strong: rgb(6 6 8 / 86%);
+  --color-watermark-stroke: rgb(18 18 21 / 10%);
+  --color-shadow-card: rgb(18 18 21 / 10%);
+  --color-shadow-red: rgb(200 16 46 / 24%);
+
+  /* Layout & Radii */
+  --container: 1320px;
+  --gutter: clamp(20px, 4vw, 48px);
+  --gap-columns: 24px;
+  --header-height: 76px;
+  --radius-sm: 10px;
+  --radius-card: 16px;
+  --radius-media: 20px;
+  --radius-pill: 999px;
+  --rule-hair: 1px;
+  --rule-heavy: 2px;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-micro: 140ms;
+  --dur-short: 220ms;
+  --dur-long: 420ms;
+
+  /* Z-index layers */
+  --z-base: 1;
+  --z-raised: 10;
+  --z-sticky-nav: 300;
+  --z-modal: 500;
+}
+
+/* Dark Mode (Obsidian & Crimson Red) */
+html.dark {
+  color-scheme: dark;
+  --color-paper: #060608;
+  --color-paper-2: #0d0d10;
+  --color-paper-3: #141418;
+  --color-surface-card: #111115;
+  --color-ink: #faf7f7;
+  --color-ink-2: #e4e1e1;
+  --color-muted: #a1a1aa;
+  --color-rule: #232329;
+  --color-rule-2: #34343e;
+  --color-accent: #dc1432;
+  --color-accent-deep: #b00e26;
+  --color-accent-soft: rgb(220 20 50 / 14%);
+  --color-accent-ink: #fffbfa;
+  --color-collage-bg: #fff6f7;
+  --color-collage-card: #fffefe;
+  --color-collage-ink: #121215;
+  --color-collage-muted: #555256;
+  --color-collage-rule: #eadcdf;
+  --color-check: #22c55e;
+  --color-cross: #dc1432;
+  --color-focus: #faf7f7;
+  --color-header-blur: rgb(10 10 12 / 86%);
+  --color-white-line: rgb(255 255 255 / 16%);
+  --color-white-soft: rgb(255 255 255 / 8%);
+  --color-watermark-stroke: rgb(255 255 255 / 10%);
+  --color-shadow-card: rgb(0 0 0 / 55%);
+  --color-shadow-red: rgb(220 20 50 / 28%);
+}
