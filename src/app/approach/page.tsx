@@ -3,11 +3,13 @@ import Link from 'next/link';
 import { Motion } from '@/components/Motion';
 import { StoryHero } from '@/components/StoryHero';
 import { methodSteps, site } from '@/content/site';
+import { buildPageMetadata } from '@/lib/seo';
 
-export const metadata: Metadata = {
-  title: 'Our approach | Maths With Swapnil',
-  description: 'A concept-first approach to understanding mathematics, practising questions and preparing for exams.'
-};
+export const metadata: Metadata = buildPageMetadata({
+  title: 'Our Approach',
+  description: 'A concept-first approach to mastering ADRE and competitive exam mathematics through guided practice and speed drills.',
+  path: '/approach'
+});
 
 function ArrowIcon() {
   return (

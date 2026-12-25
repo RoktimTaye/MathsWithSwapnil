@@ -9,7 +9,7 @@ export function Footer() {
       <div className="footer-watermark">
         <FluidType
           lines={['Swapnil']}
-          colors={['#1e293b', '#f8fafc', '#dc1432', '#ff5c72']}
+          colors={['#1e293b', '#f8fafc', '#ff0000', '#ff5252']}
           outline="rgba(255,255,255,0.22)"
           spill={0.18}
           linger={1.1}
@@ -43,7 +43,7 @@ export function Footer() {
               <Link href={site.catalogue}>All courses</Link>
               <Link href={site.dashboard}>Student login</Link>
               <Link href="/courses/adre">ADRE Track</Link>
-              <Link href="/courses/assam-government-exams">Assam Govt Exams</Link>
+              <Link href="/admin">Admin UI</Link>
             </div>
             <div>
               <h2>Contact</h2>

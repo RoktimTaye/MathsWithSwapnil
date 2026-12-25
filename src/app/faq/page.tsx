@@ -3,11 +3,13 @@ import Link from 'next/link';
 import { Faq } from '@/components/Faq';
 import { Motion } from '@/components/Motion';
 import { StoryHero } from '@/components/StoryHero';
+import { buildPageMetadata } from '@/lib/seo';
 
-export const metadata: Metadata = {
-  title: 'FAQ | Maths With Swapnil',
-  description: 'Answers to common questions about Maths With Swapnil courses, learning options and student access.'
-};
+export const metadata: Metadata = buildPageMetadata({
+  title: 'FAQ',
+  description: 'Answers to common questions about the ADRE Maths Course, recorded access, PDF notes, and student doubt support.',
+  path: '/faq'
+});
 
 function ArrowIcon() {
   return (

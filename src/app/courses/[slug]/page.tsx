@@ -2,8 +2,11 @@ import type { Metadata } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { CourseDetailTabs } from '@/components/CourseDetailTabs';
 import { Motion } from '@/components/Motion';
+import { adreLessons } from '@/content/adre-lessons';
 import { getSubjectBySlug, subjects } from '@/content/site';
+import { buildPageMetadata, SITE_NAME, SITE_URL } from '@/lib/seo';
 
 export function generateStaticParams() {
   return subjects.map((subject) => ({ slug: subject.slug }));
@@ -12,11 +15,20 @@ export function generateStaticParams() {
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
   const subject = getSubjectBySlug(slug);
-  if (!subject) return { title: 'Course Not Found | Maths With Swapnil' };
-  return {
-    title: `${subject.name} | Maths With Swapnil`,
-    description: subject.overview
-  };
+  if (!subject) {
+    return buildPageMetadata({
+      title: 'Course Not Found',
+      description: 'The requested course could not be found.',
+      path: `/courses/${slug}`,
+      noIndex: true
+    });
+  }
+  return buildPageMetadata({
+    title: subject.name,
+    description: subject.overview,
+    path: `/courses/${subject.slug}`,
+    image: subject.image
+  });
 }
 
 function ArrowRight() {
@@ -33,10 +45,35 @@ export default async function CourseDetailPage({ params }: { params: Promise<{ s
   if (!subject) notFound();
 
   const otherCourses = subjects.filter((s) => s.slug !== subject.slug);
+  const lessonCount = subject.slug === 'adre' ? adreLessons.length : subject.modules.length;
+  const courseJsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'Course',
+    name: subject.name,
+    description: subject.overview,
+    url: `${SITE_URL}/courses/${subject.slug}`,
+    image: `${SITE_URL}${subject.image}`,
+    provider: {
+      '@type': 'EducationalOrganization',
+      name: SITE_NAME,
+      url: SITE_URL
+    },
+    offers: {
+      '@type': 'Offer',
+      price: subject.price,
+      priceCurrency: 'INR',
+      availability: 'https://schema.org/InStock',
+      url: `${SITE_URL}/courses/${subject.slug}`
+    }
+  };
 
   return (
     <Motion>
       <main id="main" className="course-detail-page">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(courseJsonLd) }}
+        />
         <section className="detail-hero" data-story-hero>
           <div className="container detail-hero-grid">
             <div className="detail-hero-copy">
@@ -52,10 +89,12 @@ export default async function CourseDetailPage({ params }: { params: Promise<{ s
                   {subject.tag}
                 </span>
                 <span className="detail-format">{subject.format}</span>
+                <span className="detail-format">{lessonCount} lectures</span>
               </div>
-              <h1 data-hero-reveal>
-                {subject.name}
-              </h1>
+              <h1 data-hero-reveal>{subject.name}</h1>
+              <p className="detail-instructor" data-hero-reveal>
+                Instructor: <strong>Swapnil Boruah</strong>
+              </p>
               <div className="detail-price-row num" data-hero-reveal>
                 <strong className="detail-price-current">₹{subject.price}</strong>
                 <span className="detail-price-original">₹{subject.originalPrice}</span>
@@ -68,12 +107,12 @@ export default async function CourseDetailPage({ params }: { params: Promise<{ s
                 {subject.overview}
               </p>
               <div className="detail-actions" data-hero-reveal>
-                <Link href="/login" className="button button-red" data-magnetic>
-                  <span>Enroll via Student Portal</span>
+                <Link href={`/learn/${subject.slug}`} className="button button-red" data-magnetic>
+                  <span>Open Course Player</span>
                   <ArrowRight />
                 </Link>
-                <Link href="/contact" className="button button-outline">
-                  <span>Ask Swapnil</span>
+                <Link href={`/login?returnTo=/learn/${subject.slug}`} className="button button-outline">
+                  <span>Student Login</span>
                 </Link>
               </div>
             </div>
@@ -92,48 +131,30 @@ export default async function CourseDetailPage({ params }: { params: Promise<{ s
 
         <section className="shery-section shery-section-dark2">
           <div className="container">
-            <div className="shery-section-head" data-motion>
-              <span className="shery-bracket-tag">
-                <span className="cb tl" aria-hidden="true" />
-                <span className="cb tr" aria-hidden="true" />
-                <span className="cb bl" aria-hidden="true" />
-                <span className="cb br" aria-hidden="true" />
-                SYLLABUS
-              </span>
-              <h2>
-                Core <span className="italic-accent">modules</span> inside this track
-              </h2>
-            </div>
-
-            <ol className="detail-module-list" data-story-step>
-              {subject.modules.map((mod, idx) => (
-                <li className="detail-module-item" key={mod} data-story-child>
-                  <span className="num">0{idx + 1}</span>
-                  <h3>{mod}</h3>
-                </li>
-              ))}
-            </ol>
+            <CourseDetailTabs subject={subject} />
           </div>
         </section>
 
-        <section className="shery-section shery-section-paper">
-          <div className="container">
-            <div className="shery-section-head" data-motion>
-              <h2>
-                Explore other <span className="italic-accent">tracks</span>
-              </h2>
+        {otherCourses.length > 0 ? (
+          <section className="shery-section shery-section-paper">
+            <div className="container">
+              <div className="shery-section-head" data-motion>
+                <h2>
+                  Explore other <span className="italic-accent">tracks</span>
+                </h2>
+              </div>
+              <div className="other-courses-grid" data-story-step>
+                {otherCourses.map((item) => (
+                  <Link key={item.slug} href={`/courses/${item.slug}`} className="other-course-card" data-story-child>
+                    <span className="num">{item.number}</span>
+                    <h3>{item.name}</h3>
+                    <p>{item.detail}</p>
+                  </Link>
+                ))}
+              </div>
             </div>
-            <div className="other-courses-grid" data-story-step>
-              {otherCourses.map((item) => (
-                <Link key={item.slug} href={`/courses/${item.slug}`} className="other-course-card" data-story-child>
-                  <span className="num">{item.number}</span>
-                  <h3>{item.name}</h3>
-                  <p>{item.detail}</p>
-                </Link>
-              ))}
-            </div>
-          </div>
-        </section>
+          </section>
+        ) : null}
       </main>
     </Motion>
   );

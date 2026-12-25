@@ -3,11 +3,13 @@ import Link from 'next/link';
 import { Motion } from '@/components/Motion';
 import { StoryHero } from '@/components/StoryHero';
 import { site } from '@/content/site';
+import { buildPageMetadata } from '@/lib/seo';
 
-export const metadata: Metadata = {
-  title: 'Contact | Maths With Swapnil',
-  description: 'Contact Maths With Swapnil in Guwahati about courses and mathematics learning.'
-};
+export const metadata: Metadata = buildPageMetadata({
+  title: 'Contact',
+  description: 'Contact Maths With Swapnil in Kharguli, Guwahati for ADRE Maths Course enquiries and student support.',
+  path: '/contact'
+});
 
 function ArrowIcon() {
   return (

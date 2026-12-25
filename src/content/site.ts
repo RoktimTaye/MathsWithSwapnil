@@ -56,7 +56,7 @@ export const subjects: readonly Subject[] = [
     isLive: true,
     price: 499,
     originalPrice: 699,
-    students: 83,
+    students: 84,
     views: 410,
     order: 4,
     image: '/images/course-adre-real.jpg',
@@ -70,81 +70,6 @@ export const subjects: readonly Subject[] = [
       'Profit, Loss, Simple & Compound Interest',
       'Time, Work, Speed & Distance Patterns',
       'Data Interpretation & Mock Test Practice'
-    ]
-  },
-  {
-    slug: 'quantitative-mathematics',
-    number: '02',
-    name: 'Quantitative Mathematics',
-    category: 'Maths',
-    tag: 'Core foundation',
-    format: 'Live & Recorded',
-    isLive: false,
-    price: 599,
-    originalPrice: 899,
-    views: 320,
-    order: 3,
-    image: '/images/course-quant-real.jpg',
-    alt: 'Three students collaborating with laptops and notebooks at a wooden desk',
-    detail: 'Master the concepts behind every calculation.',
-    focus: 'Reasoning-first walkthroughs that replace rote formula memorising.',
-    overview: 'A deep, concept-first quantitative foundation that removes fear of maths. Learn why formulas work so unfamiliar exam questions feel logical instead of intimidating.',
-    modules: [
-      'Arithmetic Mastery & Mental Calculation',
-      'Algebraic Identities & Linear Equations',
-      'Geometry, Lines, Angles & Mensuration',
-      'Averages, Mixtures & Alligations',
-      'Topic-Wise Assignments & Revision Sessions'
-    ]
-  },
-  {
-    slug: 'aptitude',
-    number: '03',
-    name: 'Aptitude & Reasoning',
-    category: 'Aptitude',
-    tag: 'Problem solving',
-    format: 'Practice-Led',
-    isLive: false,
-    price: 399,
-    originalPrice: 599,
-    views: 265,
-    order: 2,
-    image: '/images/course-aptitude-real.jpg',
-    alt: 'Group of students attending a live lecture with a projector screen',
-    detail: 'Sharpen patterns, logic, and exam-style problem solving.',
-    focus: 'Topic-wise assignments and clear methods for unfamiliar twists.',
-    overview: 'Build sharp analytical habits for competitive aptitude rounds. Practise structured approaches to spot patterns quickly and avoid common exam traps.',
-    modules: [
-      'Number Series & Pattern Recognition',
-      'Coding, Decoding & Logical Sequences',
-      'Syllogisms, Blood Relations & Directions',
-      'Seating Arrangements & Analytical Puzzles',
-      'Mixed Timed Aptitude Drills'
-    ]
-  },
-  {
-    slug: 'assam-government-exams',
-    number: '04',
-    name: 'Assam Government Exams',
-    category: 'Maths',
-    tag: 'Competitive prep',
-    format: 'Full Prep Track',
-    isLive: true,
-    price: 699,
-    originalPrice: 999,
-    views: 380,
-    order: 1,
-    image: '/images/course-assam-real.jpg',
-    alt: 'Close-up stack of hardcover study books with shallow focus',
-    detail: 'Targeted mathematics prep for Assam Police SI & competitive exams.',
-    focus: 'Full-length mock tests, recorded revision, and doubt support.',
-    overview: 'Focused preparation across Assam state-level competitive examinations. Combine live interactive classes, recorded revision lectures, mock tests, and dedicated doubt clearing.',
-    modules: [
-      'Exam Pattern & Weightage Breakdown',
-      'High-Priority Arithmetic & Quant Chapters',
-      'Previous-Year Style Question Practice',
-      'Full-Length Timed Mock Assessments',
-      'Dedicated Doubt Clearing & Strategy Review'
     ]
   }
 ];

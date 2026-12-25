@@ -4,11 +4,14 @@ import Link from 'next/link';
 import { Motion } from '@/components/Motion';
 import { StoryHero } from '@/components/StoryHero';
 import { site } from '@/content/site';
+import { buildPageMetadata } from '@/lib/seo';
 
-export const metadata: Metadata = {
-  title: 'About Swapnil | Maths With Swapnil',
-  description: 'Meet Swapnil, a mathematics educator in Guwahati focused on clear concepts and exam preparation.'
-};
+export const metadata: Metadata = buildPageMetadata({
+  title: 'About Swapnil Boruah',
+  description: 'Meet Swapnil Boruah, mathematics educator in Guwahati helping ADRE and Assam government exam aspirants build clarity and speed.',
+  path: '/about',
+  image: '/images/swapnil-portrait.jpeg'
+});
 
 function ArrowIcon() {
   return (

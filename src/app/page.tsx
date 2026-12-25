@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
 import { CourseCardGrid } from '@/components/CourseCardGrid';
@@ -6,6 +7,21 @@ import { Motion } from '@/components/Motion';
 import { TrackMarquee } from '@/components/TrackMarquee';
 import { SonarGrid } from '@/components/ui/sonar-grid';
 import { comparisonRows, site, whyChooseItems } from '@/content/site';
+import { DEFAULT_OG_IMAGE, SITE_NAME, SITE_URL } from '@/lib/seo';
+
+export const metadata: Metadata = {
+  alternates: { canonical: '/' },
+  openGraph: {
+    title: 'Maths With Swapnil | ADRE & Competitive Maths',
+    description:
+      'Concept-led mathematics preparation for ADRE 3.0, Assam Police SI, and competitive exams with Swapnil Boruah.',
+    url: '/',
+    siteName: SITE_NAME,
+    locale: 'en_IN',
+    type: 'website',
+    images: [{ url: DEFAULT_OG_IMAGE, width: 1200, height: 630, alt: 'Maths With Swapnil — ADRE Maths Course' }]
+  }
+};
 
 function ArrowRight() {
   return (
@@ -50,13 +66,34 @@ function CrossIcon() {
 }
 
 export default function Home() {
+  const orgJsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'EducationalOrganization',
+    name: SITE_NAME,
+    url: SITE_URL,
+    email: site.email,
+    telephone: site.phone,
+    address: {
+      '@type': 'PostalAddress',
+      streetAddress: site.location,
+      addressLocality: 'Guwahati',
+      addressRegion: 'Assam',
+      addressCountry: 'IN'
+    },
+    sameAs: [site.social.instagram, site.social.youtube, site.social.facebook]
+  };
+
   return (
     <Motion>
       <main id="main">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(orgJsonLd) }}
+        />
         {/* 1. Sheryians Monumental Centered Hero + Interactive SonarGrid + Bento Deck */}
         <section className="shery-hero" id="top" data-story-hero aria-labelledby="hero-title">
           <SonarGrid
-            color="#dc1432"
+            color="#ff0000"
             spacing={28}
             dotRadius={1.35}
             baseOpacity={0.22}
@@ -201,7 +238,7 @@ export default function Home() {
                 ))}
               </div>
             </div>
-            <div className="dual-marquee-row is-reverse">
+            <div className="dual-marquee-row is-reverse" aria-hidden="true">
               <div className="dual-marquee-track">
                 {[...whyChooseItems.slice().reverse(), ...whyChooseItems.slice().reverse()].map((item, i) => (
                   <div className="dual-marquee-card" key={`r2-${item.number}-${i}`} aria-hidden={i >= whyChooseItems.length || undefined}>
@@ -301,11 +338,11 @@ export default function Home() {
                 </div>
               </Link>
 
-              <Link className="collage-tile tile-media" href="/courses/assam-government-exams" data-story-child>
+              <Link className="collage-tile tile-media" href="/learn/adre" data-story-child>
                 <Image src="/images/course-assam-real.jpg" alt="Study books for Assam government exams" fill sizes="33vw" loading="eager" />
                 <span className="collage-arrow" aria-hidden="true"><ArrowUpRight /></span>
                 <div className="collage-label">
-                  <strong>Assam Govt Exams</strong>
+                  <strong>52 Video Classes</strong>
                   <span>Practice sets &amp; mocks</span>
                 </div>
               </Link>

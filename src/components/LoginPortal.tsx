@@ -1,10 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { subjects } from '@/content/site';
 
 export function LoginPortal() {
+  const emailRef = useRef<HTMLInputElement>(null);
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -15,7 +16,12 @@ export function LoginPortal() {
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!email.trim() || !email.includes('@')) {
+    const trimmedEmail = email.trim();
+    const isEmailValid =
+      /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail) &&
+      (emailRef.current?.checkValidity() ?? true);
+
+    if (!isEmailValid) {
       setError('Please enter a valid email address.');
       return;
     }
@@ -24,7 +30,8 @@ export function LoginPortal() {
       return;
     }
     setError('');
-    setSignedInUser(name.trim() || email.split('@')[0]);
+    const fallbackName = trimmedEmail.split('@')[0];
+    setSignedInUser(mode === 'signup' ? name.trim() || fallbackName : fallbackName);
   }
 
   if (signedInUser) {
@@ -45,6 +52,8 @@ export function LoginPortal() {
             className="button button-outline"
             onClick={() => {
               setSignedInUser(null);
+              setName('');
+              setEmail('');
               setPassword('');
             }}
           >
@@ -54,14 +63,14 @@ export function LoginPortal() {
 
         <div className="portal-track-grid">
           {subjects.map((subject) => (
-            <Link key={subject.slug} href={`/courses/${subject.slug}`} className="portal-track-card">
+            <Link key={subject.slug} href={`/learn/${subject.slug}`} className="portal-track-card">
               <div className="portal-track-top">
                 <span className="num">{subject.number}</span>
                 <span>{subject.format}</span>
               </div>
               <h2>{subject.name}</h2>
               <p>{subject.detail}</p>
-              <span className="portal-track-link">Open syllabus &amp; modules</span>
+              <span className="portal-track-link">Open course player</span>
             </Link>
           ))}
         </div>
@@ -131,6 +140,7 @@ export function LoginPortal() {
           <label className="portal-field">
             <span>Email address</span>
             <input
+              ref={emailRef}
               type="email"
               autoComplete="email"
               placeholder="student@example.com"
@@ -169,7 +179,8 @@ export function LoginPortal() {
           </button>
 
           <p className="portal-note">
-            Local preview portal. Enter any email and 6+ character password to explore the student dashboard inside this site.
+            Local preview portal. Enter any email and 6+ character password to explore the student dashboard inside this site, or{' '}
+            <Link href="/learn/adre" className="underline">open ADRE Maths Player directly</Link>.
           </p>
         </form>
       </div>

@@ -64,13 +64,12 @@ export function CourseCardGrid() {
 
   return (
     <div>
-      <div className="course-filter-bar" role="tablist" aria-label="Sort courses">
+      <div className="course-filter-bar" role="group" aria-label="Sort courses">
         {sortOptions.map((opt) => (
           <button
             key={opt.key}
             type="button"
-            role="tab"
-            aria-selected={sort === opt.key}
+            aria-pressed={sort === opt.key}
             className={`course-filter-pill${sort === opt.key ? ' is-active' : ''}`}
             onClick={() => setSort(opt.key)}
           >
@@ -79,7 +78,7 @@ export function CourseCardGrid() {
         ))}
       </div>
 
-      <div className="shery-course-grid" data-story-step>
+      <div className={`shery-course-grid${sortedSubjects.length === 1 ? ' is-single' : ''}`} data-story-step>
         {sortedSubjects.map((subject) => {
           const discount = Math.round(((subject.originalPrice - subject.price) / subject.originalPrice) * 100);
           return (

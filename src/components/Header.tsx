@@ -92,7 +92,7 @@ export function Header() {
 
           <div className="header-controls">
             <AnimatedThemeToggler />
-            <Link className="header-call-pill" href="/contact">
+            <Link className="header-call-pill" href="/contact" aria-label="Contact">
               <PhoneIcon />
               <span>Contact</span>
             </Link>

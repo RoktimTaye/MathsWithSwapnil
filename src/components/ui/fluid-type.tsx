@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 type Props = {
   /** The words, one line each. */
@@ -196,9 +196,12 @@ export function FluidType({
 }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const redrawRef = useRef<(() => void) | null>(null);
+  const [ready, setReady] = useState(false);
   const settings = useRef({ colors, spill, linger, swirl, aberration, outline });
   useEffect(() => {
     settings.current = { colors, spill, linger, swirl, aberration, outline };
+    redrawRef.current?.();
   });
   const text = lines.join("\n");
   const markKey = mark ? JSON.stringify(mark) : "";
@@ -208,51 +211,42 @@ export function FluidType({
     const el = canvas.current;
     if (!box || !el) return;
 
-    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const motionQuery = matchMedia("(prefers-reduced-motion: reduce)");
     const gl = el.getContext("webgl2", { premultipliedAlpha: true, alpha: true, antialias: false });
-    if (!gl) return;
+    if (!gl) {
+      return;
+    }
     const float = gl.getExtension("EXT_color_buffer_float");
-    const still = reduced || !float;
+    let still = motionQuery.matches || !float;
     const words = text.split("\n");
     const logo = markKey ? (JSON.parse(markKey) as NonNullable<Props["mark"]>) : null;
 
+    type ProgramEntry = { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null> };
+    let shaders: WebGLShader[] = [];
+    let P: Record<"copy" | "blur" | "paint" | "display", ProgramEntry>;
+    let vao: WebGLVertexArrayObject | null = null;
+    let vbo: WebGLBuffer | null = null;
+    let mask: WebGLTexture | null = null;
+    let contextLost = false;
+
     const compile = (type: number, src: string) => {
-      const s = gl.createShader(type)!;
+      const s = gl.createShader(type);
+      if (!s) throw new Error("Failed to create shader");
       gl.shaderSource(s, src);
       gl.compileShader(s);
       if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.warn("FluidType shader:", gl.getShaderInfoLog(s));
       return s;
     };
-    const vs = compile(gl.VERTEX_SHADER, VERT);
-    const shaders: WebGLShader[] = [vs];
-    const program = (src: string) => {
-      const fs = compile(gl.FRAGMENT_SHADER, src);
-      shaders.push(fs);
-      const p = gl.createProgram()!;
-      gl.attachShader(p, vs);
-      gl.attachShader(p, fs);
-      gl.bindAttribLocation(p, 0, "aPos");
-      gl.linkProgram(p);
-      const uniforms: Record<string, WebGLUniformLocation | null> = {};
-      const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
-      for (let i = 0; i < n; i++) {
-        const name = gl.getActiveUniform(p, i)!.name;
-        uniforms[name] = gl.getUniformLocation(p, name);
-      }
-      return { p, u: uniforms };
-    };
-    const P = { copy: program(COPY), blur: program(BLUR), paint: program(PAINT), display: program(DISPLAY) };
-
-    const vao = gl.createVertexArray();
-    gl.bindVertexArray(vao);
-    const vbo = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 
     type Target = { tex: WebGLTexture; fbo: WebGLFramebuffer; w: number; h: number };
     const made: Target[] = [];
+    const clearTarget = (t: Target | null) => {
+      if (!t) return;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo);
+      gl.viewport(0, 0, t.w, t.h);
+      gl.clearColor(0.5, 0.5, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    };
     const target = (w: number, h: number): Target => {
       const tex = gl.createTexture()!;
       gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -279,6 +273,43 @@ export function FluidType({
       made.length = 0;
     };
 
+    const initResources = () => {
+      const vs = compile(gl.VERTEX_SHADER, VERT);
+      shaders = [vs];
+      const program = (src: string): ProgramEntry => {
+        const fs = compile(gl.FRAGMENT_SHADER, src);
+        shaders.push(fs);
+        const p = gl.createProgram()!;
+        gl.attachShader(p, vs);
+        gl.attachShader(p, fs);
+        gl.bindAttribLocation(p, 0, "aPos");
+        gl.linkProgram(p);
+        const uniforms: Record<string, WebGLUniformLocation | null> = {};
+        const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+        for (let i = 0; i < n; i++) {
+          const name = gl.getActiveUniform(p, i)!.name;
+          uniforms[name] = gl.getUniformLocation(p, name);
+        }
+        return { p, u: uniforms };
+      };
+      P = { copy: program(COPY), blur: program(BLUR), paint: program(PAINT), display: program(DISPLAY) };
+
+      vao = gl.createVertexArray();
+      gl.bindVertexArray(vao);
+      vbo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      mask = gl.createTexture();
+    };
+
+    try {
+      initResources();
+    } catch {
+      return;
+    }
+
     let W = 0;
     let H = 0;
     let dpr = 1;
@@ -286,7 +317,6 @@ export function FluidType({
     let prevT: Target | null = null;
     let low: Target | null = null;
     let lowTmp: Target | null = null;
-    const mask = gl.createTexture()!;
 
     const draw = (dest: Target | null) => {
       if (dest) {
@@ -514,11 +544,23 @@ export function FluidType({
     let running = false;
     let visible = false;
     let busyUntil = 0;
+    let hasPaint = false;
     let disposed = false;
     let intro = -1;
     let pointing = false;
     const born = performance.now();
+    const clearPaint = () => {
+      clearTarget(curr);
+      clearTarget(prevT);
+      clearTarget(low);
+      clearTarget(lowTmp);
+      hasPaint = false;
+    };
     const frame = (now: number) => {
+      if (contextLost || disposed) {
+        running = false;
+        return;
+      }
       const dt = Math.min(1 / 20, Math.max(1 / 240, (now - then) / 1000));
       then = now;
       if (!still) {
@@ -539,18 +581,27 @@ export function FluidType({
             seen = false;
           }
         }
-        if (now < busyUntil) step(dt);
+        if (now < busyUntil) {
+          step(dt);
+          hasPaint = true;
+        } else if (hasPaint) {
+          clearPaint();
+        }
       }
       show();
       if (visible && !still) raf = requestAnimationFrame(frame);
       else running = false;
     };
     const wake = (redraw = false) => {
+      if (contextLost || disposed) return;
       if (running) return;
       if (!visible && !redraw) return;
       running = true;
       then = performance.now();
       raf = requestAnimationFrame(frame);
+    };
+    redrawRef.current = () => {
+      if (!contextLost && !disposed) wake(true);
     };
     const io = new IntersectionObserver(
       ([e]) => {
@@ -583,6 +634,44 @@ export function FluidType({
     box.addEventListener("pointermove", onMove);
     box.addEventListener("pointerleave", onLeave);
 
+    const onMotionChange = () => {
+      still = motionQuery.matches || !float;
+      if (still) {
+        cancelAnimationFrame(raf);
+        running = false;
+        seen = false;
+        pointing = false;
+        intro = -2;
+        show();
+      } else {
+        if (!curr) layout();
+        else wake(true);
+      }
+    };
+    motionQuery.addEventListener("change", onMotionChange);
+
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      contextLost = true;
+      cancelAnimationFrame(raf);
+      running = false;
+      setReady(false);
+    };
+    const onContextRestored = () => {
+      if (disposed) return;
+      contextLost = false;
+      try {
+        initResources();
+        layout();
+        setReady(true);
+        wake(true);
+      } catch {
+        setReady(false);
+      }
+    };
+    el.addEventListener("webglcontextlost", onContextLost);
+    el.addEventListener("webglcontextrestored", onContextRestored);
+
     let timer = 0;
     const ro = new ResizeObserver(() => {
       clearTimeout(timer);
@@ -593,19 +682,27 @@ export function FluidType({
     });
     ro.observe(box);
     layout();
+    const readyFrame = requestAnimationFrame(() => {
+      if (!disposed && !contextLost) setReady(true);
+    });
 
     return () => {
       disposed = true;
+      redrawRef.current = null;
+      cancelAnimationFrame(readyFrame);
       cancelAnimationFrame(raf);
       clearTimeout(timer);
       io.disconnect();
       ro.disconnect();
+      motionQuery.removeEventListener("change", onMotionChange);
+      el.removeEventListener("webglcontextlost", onContextLost);
+      el.removeEventListener("webglcontextrestored", onContextRestored);
       box.removeEventListener("pointermove", onMove);
       box.removeEventListener("pointerleave", onLeave);
       freeTargets();
-      gl.deleteTexture(mask);
-      gl.deleteBuffer(vbo);
-      gl.deleteVertexArray(vao);
+      if (mask) gl.deleteTexture(mask);
+      if (vbo) gl.deleteBuffer(vbo);
+      if (vao) gl.deleteVertexArray(vao);
       Object.values(P).forEach((p) => gl.deleteProgram(p.p));
       shaders.forEach((s) => gl.deleteShader(s));
     };
@@ -614,7 +711,15 @@ export function FluidType({
   return (
     <div ref={host} className={`relative h-full w-full touch-pan-y ${className}`}>
       <canvas ref={canvas} aria-hidden="true" className="absolute inset-0 h-full w-full" />
-      <h2 className="sr-only">{lines.join(" ")}</h2>
+      <h2
+        className={
+          ready
+            ? "sr-only"
+            : "flex h-full w-full items-center justify-center text-center leading-[0.86] uppercase text-white/25 select-none"
+        }
+      >
+        {lines.join(" ")}
+      </h2>
     </div>
   );
 }

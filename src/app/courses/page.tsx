@@ -4,11 +4,13 @@ import { CourseCardGrid } from '@/components/CourseCardGrid';
 import { Motion } from '@/components/Motion';
 import { StoryHero } from '@/components/StoryHero';
 import { site } from '@/content/site';
+import { buildPageMetadata } from '@/lib/seo';
 
-export const metadata: Metadata = {
-  title: 'Courses | Maths With Swapnil',
-  description: 'Explore mathematics course areas for ADRE, Assam government exams, aptitude and quantitative mathematics.'
-};
+export const metadata: Metadata = buildPageMetadata({
+  title: 'Courses',
+  description: 'Explore the ADRE Maths Course with 52 structured classes, live & recorded sessions, PDF notes, and exam practice.',
+  path: '/courses'
+});
 
 function ArrowIcon() {
   return (
