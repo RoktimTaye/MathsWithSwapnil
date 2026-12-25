@@ -55,5 +55,6 @@ npm run typecheck  # Run TypeScript check
 ## Notes
 
 - **Frontend only:** All data lives in `src/content/site.ts`. There is no backend database, API, or payment integration yet.
+- **Adding a backend:** See [`BACKEND_GUIDE.md`](./BACKEND_GUIDE.md) for the complete database schema, RLS rules, API route contracts, Razorpay/Bunny/Qwen integration plan, and `.env` setup.
 - **Pricing:** `ADRE Maths Course` (`₹499` / `₹699`, `83` enrolled, `410` views) reflects the live screenshot provided; the other three course prices are placeholders editable in `src/content/site.ts`.
 - **Photos:** Course and classroom photography sourced via Unsplash.
