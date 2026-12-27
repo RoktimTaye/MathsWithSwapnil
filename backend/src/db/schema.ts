@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   boolean,
   check,
+  index,
   integer,
   jsonb,
   pgTable,
@@ -17,11 +18,67 @@ export const profiles = pgTable(
     id: uuid('id').defaultRandom().primaryKey(),
     email: text('email').notNull().unique(),
     fullName: text('full_name').notNull(),
+    passwordHash: text('password_hash').notNull(),
     role: text('role').notNull().default('student'),
     lastActiveAt: timestamp('last_active_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [check('profiles_role_check', sql`${t.role} IN ('student', 'admin')`)]
+);
+
+export const sessions = pgTable(
+  'sessions',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => profiles.id, { onDelete: 'cascade' }),
+    tokenHash: text('token_hash').notNull().unique(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index('sessions_user_id_idx').on(t.userId),
+    index('sessions_expires_at_idx').on(t.expiresAt),
+  ]
+);
+
+export const passwordResetTokens = pgTable(
+  'password_reset_tokens',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => profiles.id, { onDelete: 'cascade' }),
+    tokenHash: text('token_hash').notNull().unique(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index('password_reset_tokens_user_id_idx').on(t.userId),
+    index('password_reset_tokens_expires_at_idx').on(t.expiresAt),
+  ]
+);
+
+export const contactSubmissions = pgTable(
+  'contact_submissions',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    name: text('name').notNull(),
+    email: text('email').notNull(),
+    subject: text('subject').notNull(),
+    message: text('message').notNull(),
+    ipAddress: text('ip_address').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index('contact_submissions_created_at_idx').on(t.createdAt),
+    check('contact_name_len_check', sql`char_length(${t.name}) BETWEEN 1 AND 120`),
+    check('contact_email_len_check', sql`char_length(${t.email}) BETWEEN 3 AND 254`),
+    check('contact_subject_len_check', sql`char_length(${t.subject}) BETWEEN 1 AND 200`),
+    check('contact_message_len_check', sql`char_length(${t.message}) BETWEEN 1 AND 5000`),
+  ]
 );
 
 export const courses = pgTable('courses', {
@@ -147,6 +204,7 @@ export const enrollments = pgTable(
       .references(() => courses.id, { onDelete: 'cascade' }),
     orderId: uuid('order_id').references(() => orders.id, { onDelete: 'set null' }),
     status: text('status').notNull().default('active'),
+    currentPeriodEnd: timestamp('current_period_end', { withTimezone: true }),
     enrolledAt: timestamp('enrolled_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
@@ -232,6 +290,14 @@ export const courseMessages = pgTable(
   },
   (t) => [check('course_messages_sender_role_check', sql`${t.senderRole} IN ('student', 'admin')`)]
 );
+
+export const webhookEvents = pgTable('webhook_events', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  eventId: text('event_id').notNull().unique(),
+  eventType: text('event_type').notNull(),
+  payload: jsonb('payload').notNull(),
+  processedAt: timestamp('processed_at', { withTimezone: true }).defaultNow().notNull(),
+});
 
 export const auditLog = pgTable('audit_log', {
   id: uuid('id').defaultRandom().primaryKey(),

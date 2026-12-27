@@ -31,6 +31,9 @@ const envSchema = z.object({
       'DIRECT_URL must be a valid Postgres connection string'
     )
     .optional(),
+  RAZORPAY_KEY_ID: z.string().min(1).optional(),
+  RAZORPAY_KEY_SECRET: z.string().min(1).optional(),
+  RAZORPAY_WEBHOOK_SECRET: z.string().min(1).optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -48,6 +51,28 @@ export function getEnv(): Env {
   }
   cached = parsed.data;
   return cached;
+}
+
+export type RazorpayConfig = {
+  keyId: string;
+  keySecret: string;
+  webhookSecret: string;
+  mode: 'live' | 'test';
+};
+
+export function getRazorpayConfig(): RazorpayConfig {
+  const env = getEnv();
+  if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET || !env.RAZORPAY_WEBHOOK_SECRET) {
+    throw new Error(
+      'Missing Razorpay configuration: set RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, and RAZORPAY_WEBHOOK_SECRET'
+    );
+  }
+  return {
+    keyId: env.RAZORPAY_KEY_ID,
+    keySecret: env.RAZORPAY_KEY_SECRET,
+    webhookSecret: env.RAZORPAY_WEBHOOK_SECRET,
+    mode: env.RAZORPAY_KEY_ID.startsWith('rzp_live_') ? 'live' : 'test',
+  };
 }
 
 export function getReleaseInfo() {

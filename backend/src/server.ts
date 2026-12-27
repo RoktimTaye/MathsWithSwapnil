@@ -5,21 +5,13 @@ import http from 'node:http';
 import { sql } from 'drizzle-orm';
 import { getDb } from './db/index.js';
 import { getReleaseInfo } from './env.js';
+import { HttpError, sendJson } from './lib/http.js';
+import { handleAuthRoute } from './routes/auth.js';
+import { handleContactRoute } from './routes/contact.js';
+import { handleCoursesRoute } from './routes/courses.js';
+import { handlePaymentsRoute } from './routes/payments.js';
 
 const PORT = Number(process.env.PORT || 4000);
-const CORS_ORIGIN = process.env.CORS_ORIGIN || 'http://localhost:3000';
-
-function sendJson(res: http.ServerResponse, status: number, body: unknown) {
-  const payload = JSON.stringify(body);
-  res.writeHead(status, {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'no-store',
-    'Access-Control-Allow-Origin': CORS_ORIGIN,
-    'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-  });
-  res.end(payload);
-}
 
 const server = http.createServer(async (req, res) => {
   const method = req.method || 'GET';
@@ -30,33 +22,47 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (method === 'GET' && url.pathname === '/api/health') {
-    const startedAt = Date.now();
-    try {
-      const db = getDb(false);
-      await db.execute(sql`SELECT 1`);
-      sendJson(res, 200, {
-        status: 'ok',
-        db: 'connected',
-        latencyMs: Date.now() - startedAt,
-        timestamp: new Date().toISOString(),
-      });
-    } catch {
-      sendJson(res, 503, {
-        status: 'error',
-        db: 'disconnected',
-        timestamp: new Date().toISOString(),
-      });
+  try {
+    if (method === 'GET' && url.pathname === '/api/health') {
+      const startedAt = Date.now();
+      try {
+        const db = getDb(false);
+        await db.execute(sql`SELECT 1`);
+        sendJson(res, 200, {
+          status: 'ok',
+          db: 'connected',
+          latencyMs: Date.now() - startedAt,
+          timestamp: new Date().toISOString(),
+        });
+      } catch {
+        sendJson(res, 503, {
+          status: 'error',
+          db: 'disconnected',
+          timestamp: new Date().toISOString(),
+        });
+      }
+      return;
     }
-    return;
-  }
 
-  if (method === 'GET' && url.pathname === '/api/release') {
-    sendJson(res, 200, getReleaseInfo());
-    return;
-  }
+    if (method === 'GET' && url.pathname === '/api/release') {
+      sendJson(res, 200, getReleaseInfo());
+      return;
+    }
 
-  sendJson(res, 404, { error: 'Not found' });
+    if (await handleAuthRoute(req, res, method, url.pathname)) return;
+    if (await handleContactRoute(req, res, method, url.pathname)) return;
+    if (await handleCoursesRoute(req, res, method, url.pathname)) return;
+    if (await handlePaymentsRoute(req, res, method, url.pathname)) return;
+
+    sendJson(res, 404, { error: 'Not found' });
+  } catch (err) {
+    if (err instanceof HttpError) {
+      sendJson(res, err.status, { error: err.message }, err.headers);
+      return;
+    }
+    console.error('[server] Unhandled error:', err);
+    sendJson(res, 500, { error: 'Internal server error' });
+  }
 });
 
 server.listen(PORT, () => {
