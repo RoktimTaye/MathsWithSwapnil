@@ -5,6 +5,7 @@ import React, {
   forwardRef,
   useCallback,
   useEffect,
+  useId,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -40,6 +41,11 @@ import { cn } from "@/lib/utils";
 type Api = { fire: (options?: ConfettiOptions) => void };
 export type ConfettiRef = Api | null;
 
+const DEFAULT_CONFETTI_GLOBAL_OPTIONS: ConfettiGlobalOptions = {
+  resize: true,
+  useWorker: true,
+};
+
 const Confetti = forwardRef<
   ConfettiRef,
   React.ComponentPropsWithRef<"canvas"> & {
@@ -50,7 +56,7 @@ const Confetti = forwardRef<
 >((props, ref) => {
   const {
     options,
-    globalOptions = { resize: true, useWorker: true },
+    globalOptions = DEFAULT_CONFETTI_GLOBAL_OPTIONS,
     manualstart = false,
     ...rest
   } = props;
@@ -225,7 +231,7 @@ const GlassButton = React.forwardRef<HTMLButtonElement, GlassButtonProps>(
   ({ className, children, size, contentClassName, onClick, ...props }, ref) => {
     const handleWrapperClick = (e: React.MouseEvent<HTMLDivElement>) => {
       const button = e.currentTarget.querySelector("button");
-      if (button && e.target !== button) button.click();
+      if (button && !button.contains(e.target as Node)) button.click();
     };
     return (
       <div
@@ -272,9 +278,62 @@ export const AuthComponent = ({ onLogin, onRegister, className }: AuthComponentP
   const [modalStatus, setModalStatus] = useState<"closed" | "loading" | "error" | "success">("closed");
   const [modalErrorMessage, setModalErrorMessage] = useState("");
 
+  const formId = useId();
+  const fullNameId = `${formId}-full-name`;
+  const emailId = `${formId}-email`;
+  const passwordId = `${formId}-password`;
+  const confirmPasswordId = `${formId}-confirm-password`;
+
   const confettiRef = useRef<ConfettiRef>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const submittingRef = useRef(false);
   const trimmedEmail = email.trim();
   const isEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail);
+
+  useEffect(() => {
+    if (modalStatus !== "closed") {
+      if (!previousFocusRef.current && document.activeElement instanceof HTMLElement) {
+        previousFocusRef.current = document.activeElement;
+      }
+      requestAnimationFrame(() => {
+        const dialog = dialogRef.current;
+        if (!dialog) return;
+        const focusable = dialog.querySelector<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        );
+        (focusable ?? dialog).focus();
+      });
+    } else if (previousFocusRef.current) {
+      previousFocusRef.current.focus();
+      previousFocusRef.current = null;
+    }
+  }, [modalStatus]);
+
+  const handleDialogKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "Tab") return;
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const focusables = Array.from(
+      dialog.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      )
+    );
+    if (focusables.length === 0) {
+      e.preventDefault();
+      dialog.focus();
+      return;
+    }
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
 
   const fireSideCanons = useCallback(() => {
     const fire = confettiRef.current?.fire;
@@ -286,6 +345,7 @@ export const AuthComponent = ({ onLogin, onRegister, className }: AuthComponentP
   }, []);
 
   const switchMode = (nextMode: "signin" | "signup") => {
+    if (modalStatus === "loading") return;
     setMode(nextMode);
     setPassword("");
     setConfirmPassword("");
@@ -296,7 +356,7 @@ export const AuthComponent = ({ onLogin, onRegister, className }: AuthComponentP
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (modalStatus !== "closed") return;
+    if (submittingRef.current || modalStatus !== "closed") return;
 
     if (!isEmailValid) {
       setInlineError("Please enter a valid email address.");
@@ -321,6 +381,7 @@ export const AuthComponent = ({ onLogin, onRegister, className }: AuthComponentP
       return;
     }
 
+    submittingRef.current = true;
     setInlineError("");
     setModalStatus("loading");
     setModalErrorMessage("");
@@ -338,6 +399,8 @@ export const AuthComponent = ({ onLogin, onRegister, className }: AuthComponentP
         err instanceof Error ? err.message : "Authentication failed. Please try again."
       );
       setModalStatus("error");
+    } finally {
+      submittingRef.current = false;
     }
   };
 
@@ -387,11 +450,15 @@ export const AuthComponent = ({ onLogin, onRegister, className }: AuthComponentP
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
           >
             <motion.div
+              ref={dialogRef}
+              tabIndex={-1}
+              onKeyDown={handleDialogKeyDown}
               initial={{ scale: 0.92, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.92, opacity: 0 }}
-              className="relative flex w-full max-w-sm flex-col items-center gap-4 rounded-2xl border border-border bg-card p-8 text-center shadow-2xl"
+              className="relative flex w-full max-w-sm flex-col items-center gap-4 rounded-2xl border border-border bg-card p-8 text-center shadow-2xl outline-none"
               role="alertdialog"
+              aria-modal="true"
               aria-live="assertive"
             >
               {(modalStatus === "error" || modalStatus === "success") && (
@@ -434,13 +501,17 @@ export const AuthComponent = ({ onLogin, onRegister, className }: AuthComponentP
         )}
       </AnimatePresence>
 
-      <div className="mws-glass-auth relative flex w-full flex-col justify-center">
+      <div
+        className="mws-glass-auth relative flex w-full flex-col justify-center"
+        inert={modalStatus !== "closed"}
+      >
         <div className="mb-6 w-full">
           <div className="portal-tabs" role="tablist" aria-label="Account mode">
             <button
               type="button"
               role="tab"
               aria-selected={mode === "signin"}
+              disabled={modalStatus !== "closed"}
               className={mode === "signin" ? "is-active" : ""}
               onClick={() => switchMode("signin")}
             >
@@ -450,6 +521,7 @@ export const AuthComponent = ({ onLogin, onRegister, className }: AuthComponentP
               type="button"
               role="tab"
               aria-selected={mode === "signup"}
+              disabled={modalStatus !== "closed"}
               className={mode === "signup" ? "is-active" : ""}
               onClick={() => switchMode("signup")}
             >
@@ -473,7 +545,10 @@ export const AuthComponent = ({ onLogin, onRegister, className }: AuthComponentP
           <form onSubmit={handleSubmit} noValidate autoComplete="off" className="w-full space-y-4">
             {mode === "signup" && (
               <div>
-                <label className="mb-1.5 block pl-3 text-xs font-semibold text-muted-foreground">
+                <label
+                  htmlFor={fullNameId}
+                  className="mb-1.5 block pl-3 text-xs font-semibold text-muted-foreground"
+                >
                   Full name
                 </label>
                 <div className="glass-input-wrap w-full">
@@ -482,6 +557,7 @@ export const AuthComponent = ({ onLogin, onRegister, className }: AuthComponentP
                       <User className="h-4 w-4 text-foreground/75" />
                     </div>
                     <input
+                      id={fullNameId}
                       type="text"
                       name="mws-full-name"
                       autoComplete="off"
@@ -497,7 +573,10 @@ export const AuthComponent = ({ onLogin, onRegister, className }: AuthComponentP
             )}
 
             <div>
-              <label className="mb-1.5 block pl-3 text-xs font-semibold text-muted-foreground">
+              <label
+                htmlFor={emailId}
+                className="mb-1.5 block pl-3 text-xs font-semibold text-muted-foreground"
+              >
                 Email address
               </label>
               <div className="glass-input-wrap w-full">
@@ -506,6 +585,7 @@ export const AuthComponent = ({ onLogin, onRegister, className }: AuthComponentP
                     <Mail className="h-4 w-4 text-foreground/75" />
                   </div>
                   <input
+                    id={emailId}
                     type="email"
                     name="mws-email"
                     autoComplete="off"
@@ -520,7 +600,10 @@ export const AuthComponent = ({ onLogin, onRegister, className }: AuthComponentP
             </div>
 
             <div>
-              <label className="mb-1.5 block pl-3 text-xs font-semibold text-muted-foreground">
+              <label
+                htmlFor={passwordId}
+                className="mb-1.5 block pl-3 text-xs font-semibold text-muted-foreground"
+              >
                 Password
               </label>
               <div className="glass-input-wrap w-full">
@@ -529,6 +612,7 @@ export const AuthComponent = ({ onLogin, onRegister, className }: AuthComponentP
                     <Lock className="h-4 w-4 text-foreground/75" />
                   </div>
                   <input
+                    id={passwordId}
                     type={showPassword ? "text" : "password"}
                     name="mws-password"
                     autoComplete="new-password"
@@ -552,7 +636,10 @@ export const AuthComponent = ({ onLogin, onRegister, className }: AuthComponentP
 
             {mode === "signup" && (
               <div>
-                <label className="mb-1.5 block pl-3 text-xs font-semibold text-muted-foreground">
+                <label
+                  htmlFor={confirmPasswordId}
+                  className="mb-1.5 block pl-3 text-xs font-semibold text-muted-foreground"
+                >
                   Confirm password
                 </label>
                 <div className="glass-input-wrap w-full">
@@ -561,6 +648,7 @@ export const AuthComponent = ({ onLogin, onRegister, className }: AuthComponentP
                       <Lock className="h-4 w-4 text-foreground/75" />
                     </div>
                     <input
+                      id={confirmPasswordId}
                       type={showConfirmPassword ? "text" : "password"}
                       name="mws-confirm-password"
                       autoComplete="new-password"

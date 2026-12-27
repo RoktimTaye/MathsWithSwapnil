@@ -24,7 +24,7 @@ This guide documents:
 - **Course Catalogue & Detail:** `src/components/CourseCardGrid.tsx`, `src/app/courses/page.tsx`, `src/app/courses/[slug]/page.tsx`, `src/components/CourseDetailTabs.tsx`, `src/components/EnrollButton.tsx`.
 - **Course Player & Messenger:** `src/components/CoursePlayer.tsx`, `src/app/learn/[slug]/page.tsx`, `src/components/ui/CourseChatPanel.tsx`, `src/components/ui/FoldSend.tsx`, `src/components/ui/scroll-area.tsx`, `src/components/ui/avatar.tsx`, `src/lib/course-messenger.ts`.
 - **Student Auth:** `src/app/login/page.tsx`, `src/components/LoginPortal.tsx`, `src/components/ui/sign-up.tsx`.
-- **Admin Dashboard:** `src/app/adminswapnil/page.tsx` and `src/components/AdminDashboard.tsx` (password gate `swapnil@2026` + course/student/messenger preview).
+- **Admin Dashboard:** `src/app/adminswapnil/page.tsx` and `src/components/AdminDashboard.tsx` (server-verified admin session via `authApi.me()` / `authApi.login()` + course/student/messenger preview).
 - **API Client:** `src/lib/api.ts` (`API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'`, `credentials: 'include'`, `cache: 'no-store'`).
 - **SEO:** `src/app/sitemap.ts`, `src/app/robots.ts`, `src/lib/seo.ts`.
 
@@ -97,7 +97,7 @@ Map the existing typed helpers in `src/lib/api.ts` to your WordPress REST endpoi
    - Replace `localStorage` completion tracking (`progressKey`) with `progressApi`.
 4. **`src/lib/course-messenger.ts` & `src/components/AdminDashboard.tsx`:**
    - Replace `localStorage` reads/writes in `course-messenger.ts` with `messengerApi` calls to WordPress.
-   - Protect `/adminswapnil` (`src/components/AdminDashboard.tsx`) with real WordPress `admin` role checks (`authApi.me()`) instead of the temporary client-side password gate (`swapnil@2026`).
+   - Protect `/adminswapnil` (`src/components/AdminDashboard.tsx`) with real WordPress `admin` role checks (`authApi.me()`) instead of any temporary client-side password gate (rotate any previously used temporary passcode outside documentation).
 5. **Clean up unused static files once migrated:**
    - Remove `subjects` from `src/content/site.ts` (keep `site`, `navigation`, `faqs`, and marketing copy if needed, or move those to WordPress too) and delete `src/content/adre-lessons.ts`.
    - Delete any `localStorage` keys for `mws_progress_*` and `mws_messenger_*` on login/logout so no stale course cache remains in the user's browser.

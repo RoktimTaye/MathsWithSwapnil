@@ -83,9 +83,16 @@ export function CourseChatPanel({
     const timer = window.setTimeout(() => scrollToBottom(isNewMessage), 80);
 
     const listEl = listRef.current;
-    const mo = listEl ? new MutationObserver(() => scrollToBottom(true)) : null;
+    const mo = listEl
+      ? new MutationObserver((mutations) => {
+          const addedMessage = mutations.some((m) => m.addedNodes.length > 0);
+          if (addedMessage) {
+            scrollToBottom(true);
+          }
+        })
+      : null;
     if (listEl && mo) {
-      mo.observe(listEl, { childList: true, subtree: true });
+      mo.observe(listEl, { childList: true });
     }
 
     return () => {

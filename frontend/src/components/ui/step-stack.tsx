@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 export type Step = {
   /** The card's face. It's drawn twice, plain and filled with the light while it rises, so colour it with
@@ -104,13 +104,25 @@ export function StepStack({ steps, marquee = "How It Works", length = 5, aspect 
   const section = useRef<HTMLElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const settings = useRef({ aspect, curl, bounce });
+  const [prefersReduced, setPrefersReduced] = useState(false);
+
   useEffect(() => {
     settings.current = { aspect, curl, bounce };
   });
 
   useEffect(() => {
-    const sec = section.current!;
-    const pane = panel.current!;
+    const mq = matchMedia("(prefers-reduced-motion: reduce)");
+    const sync = () => setPrefersReduced(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+
+  useEffect(() => {
+    if (prefersReduced) return;
+    const sec = section.current;
+    const pane = panel.current;
+    if (!sec || !pane) return;
     const els = [...pane.querySelectorAll<HTMLDivElement>("[data-step]")];
     const band = pane.querySelector<HTMLDivElement>("[data-band]");
     const unit = pane.querySelector<HTMLSpanElement>("[data-unit]");
@@ -266,7 +278,32 @@ export function StepStack({ steps, marquee = "How It Works", length = 5, aspect 
       io.disconnect();
       ro.disconnect();
     };
-  }, [steps.length]);
+  }, [steps.length, prefersReduced]);
+
+  if (prefersReduced) {
+    return (
+      <section ref={section} className={`relative overflow-hidden ${className}`}>
+        <div
+          ref={panel}
+          className="relative"
+          style={{ "--tint": tint, "--tint-ink": tintInk, "--radius": `${radius}px` } as CSSProperties}
+        >
+          {children}
+          <div className="relative z-10 mx-auto grid max-w-5xl gap-6 px-5 py-16 sm:grid-cols-2">
+            {steps.map((step, i) => (
+              <div
+                key={i}
+                className="relative w-full overflow-hidden shadow-[0_20px_44px_-24px_rgba(0,0,0,0.65)]"
+                style={{ aspectRatio: String(1 / aspect), borderRadius: "var(--radius)" }}
+              >
+                {step.content}
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section ref={section} className={`relative ${className}`} style={{ height: `calc(${length} * 100svh)` }}>

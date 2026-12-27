@@ -48,9 +48,20 @@ function loadRazorpayScript(): Promise<boolean> {
   return new Promise((resolve) => {
     const existing = document.querySelector<HTMLScriptElement>('script[data-razorpay-sdk="true"]');
     if (existing) {
-      existing.addEventListener('load', () => resolve(true));
-      existing.addEventListener('error', () => resolve(false));
-      return;
+      if (existing.dataset.failed === 'true') {
+        existing.remove();
+      } else {
+        existing.addEventListener('load', () => resolve(true), { once: true });
+        existing.addEventListener(
+          'error',
+          () => {
+            existing.remove();
+            resolve(false);
+          },
+          { once: true }
+        );
+        return;
+      }
     }
 
     const script = document.createElement('script');
@@ -58,7 +69,11 @@ function loadRazorpayScript(): Promise<boolean> {
     script.async = true;
     script.dataset.razorpaySdk = 'true';
     script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
+    script.onerror = () => {
+      script.dataset.failed = 'true';
+      script.remove();
+      resolve(false);
+    };
     document.body.appendChild(script);
   });
 }
@@ -78,6 +93,7 @@ export function EnrollButton({
   const [notice, setNotice] = useState('');
   const [canRetry, setCanRetry] = useState(false);
   const [subscription, setSubscription] = useState<SubscriptionRecord | null>(null);
+  const [pendingVerification, setPendingVerification] = useState<RazorpaySuccessResponse | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -96,15 +112,42 @@ export function EnrollButton({
     };
   }, [slug]);
 
+  async function verifyPayment(response: RazorpaySuccessResponse) {
+    try {
+      await paymentsApi.verify({
+        razorpay_order_id: response.razorpay_order_id,
+        razorpay_payment_id: response.razorpay_payment_id,
+        razorpay_signature: response.razorpay_signature
+      });
+      setPendingVerification(null);
+      router.push(`/learn/${slug}`);
+      router.refresh();
+    } catch (verifyErr) {
+      setPendingVerification(response);
+      setError(
+        verifyErr instanceof ApiError
+          ? verifyErr.message
+          : 'Payment verification failed. Click Retry to verify without paying again.'
+      );
+      setCanRetry(true);
+      setLoading(false);
+    }
+  }
+
   async function handleEnroll() {
     setError('');
     setNotice('');
     setCanRetry(false);
     setLoading(true);
 
+    if (pendingVerification) {
+      await verifyPayment(pendingVerification);
+      return;
+    }
+
     try {
       const { course, enrolled } = await coursesApi.getBySlug(slug);
-      if (enrolled) {
+      if (enrolled && subscription?.active !== false) {
         router.push(`/learn/${slug}`);
         return;
       }
@@ -128,23 +171,7 @@ export function EnrollButton({
         order_id: order.orderId,
         theme: { color: '#ff0000' },
         handler: async (response) => {
-          try {
-            await paymentsApi.verify({
-              razorpay_order_id: response.razorpay_order_id,
-              razorpay_payment_id: response.razorpay_payment_id,
-              razorpay_signature: response.razorpay_signature
-            });
-            router.push(`/learn/${slug}`);
-            router.refresh();
-          } catch (verifyErr) {
-            setError(
-              verifyErr instanceof ApiError
-                ? verifyErr.message
-                : 'Payment verification failed. Please contact support.'
-            );
-            setCanRetry(true);
-            setLoading(false);
-          }
+          await verifyPayment(response);
         },
         modal: {
           ondismiss: () => {

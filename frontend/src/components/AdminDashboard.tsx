@@ -3,23 +3,24 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowUpRight, BookOpen, Eye, EyeOff, Home, Lock, LogOut, MessageSquare } from 'lucide-react';
+import { ArrowUpRight, BookOpen, Eye, EyeOff, Home, Lock, LogOut, Mail, MessageSquare } from 'lucide-react';
 import { CourseChatPanel } from '@/components/ui/CourseChatPanel';
 import { adreLessons } from '@/content/adre-lessons';
 import { subjects } from '@/content/site';
+import { ApiError, authApi, type AuthUser } from '@/lib/api';
 import { appendCourseMessage, createCourseMessage, deleteCourseMessage, editCourseMessage, loadCourseMessages, type CourseMessage } from '@/lib/course-messenger';
 
 type AdminTab = 'overview' | 'courses' | 'messages';
 
-const ADMIN_PASSCODE = process.env.NEXT_PUBLIC_ADMIN_PASSCODE || 'swapnil@2026';
-const SESSION_KEY = 'mws-admin-unlocked';
-
 export function AdminDashboard() {
-  const [unlocked, setUnlocked] = useState(false);
+  const [adminUser, setAdminUser] = useState<AuthUser | null>(null);
   const [checkedSession, setCheckedSession] = useState(false);
+  const [emailInput, setEmailInput] = useState('');
   const [passInput, setPassInput] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [authLoading, setAuthLoading] = useState(false);
+  const unlocked = adminUser?.role === 'admin';
 
   const [tab, setTab] = useState<AdminTab>('overview');
   const [selectedSlug, setSelectedSlug] = useState(subjects[0]?.slug ?? 'adre');
@@ -35,17 +36,26 @@ export function AdminDashboard() {
   const totalMessages = Object.values(countsBySlug).reduce((sum, n) => sum + n, 0);
 
   useEffect(() => {
-    const id = window.setTimeout(() => {
-      try {
-        if (sessionStorage.getItem(SESSION_KEY) === '1') {
-          setUnlocked(true);
+    let cancelled = false;
+    authApi
+      .me()
+      .then((res) => {
+        if (cancelled) return;
+        if (res.user.role === 'admin') {
+          setAdminUser(res.user);
+        } else {
+          setAdminUser(null);
         }
-      } catch {
-        // ignore storage errors
-      }
-      setCheckedSession(true);
-    }, 0);
-    return () => window.clearTimeout(id);
+      })
+      .catch(() => {
+        if (!cancelled) setAdminUser(null);
+      })
+      .finally(() => {
+        if (!cancelled) setCheckedSession(true);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -67,40 +77,65 @@ export function AdminDashboard() {
     };
   }, [unlocked, selectedCourse, tab]);
 
-  function handleUnlock(e: FormEvent) {
+  async function handleUnlock(e: FormEvent) {
     e.preventDefault();
-    if (passInput !== ADMIN_PASSCODE) {
-      setAuthError('Incorrect admin password.');
-      return;
-    }
     setAuthError('');
-    setPassInput('');
-    setUnlocked(true);
+    setAuthLoading(true);
     try {
-      sessionStorage.setItem(SESSION_KEY, '1');
-    } catch {
-      // ignore storage errors
+      const res = await authApi.login({ email: emailInput.trim(), password: passInput });
+      if (res.user.role !== 'admin') {
+        await authApi.logout().catch(() => {});
+        setAuthError('Admin role required to access this portal.');
+        return;
+      }
+      setAdminUser(res.user);
+      setPassInput('');
+    } catch (err) {
+      setAuthError(
+        err instanceof ApiError ? err.message : 'Unable to verify admin session with backend.'
+      );
+    } finally {
+      setAuthLoading(false);
     }
   }
 
-  function handleLock() {
-    setUnlocked(false);
-    setPassInput('');
+  async function handleLock() {
     setAuthError('');
     try {
-      sessionStorage.removeItem(SESSION_KEY);
+      await authApi.logout();
+      setAdminUser(null);
+      setPassInput('');
     } catch {
-      // ignore storage errors
+      setReplyError('Unable to sign out right now. Please try again.');
+    }
+  }
+
+  async function verifyAdminSession(): Promise<boolean> {
+    try {
+      const res = await authApi.me();
+      if (res.user.role === 'admin') {
+        setAdminUser(res.user);
+        return true;
+      }
+      setAdminUser(null);
+      return false;
+    } catch {
+      setAdminUser(null);
+      return false;
     }
   }
 
   async function sendAdminReply() {
     const targetSlug = selectedCourse?.slug;
     if (!targetSlug || !selectedCourse || !isThreadReady) return;
+    if (!(await verifyAdminSession())) {
+      setReplyError('Admin session expired. Please sign in again.');
+      throw new Error('Unauthorized');
+    }
     const text = (draftsBySlug[targetSlug] ?? '').trim();
     if (!text) return;
 
-    const reply = createCourseMessage('admin', 'Swapnil Boruah', text);
+    const reply = createCourseMessage('admin', adminUser?.fullName || 'Swapnil Boruah', text);
     const result = appendCourseMessage(targetSlug, selectedCourse.name, reply);
     if (!result.ok) {
       setReplyError('Unable to save reply to browser storage. Please try again.');
@@ -112,8 +147,12 @@ export function AdminDashboard() {
     setCountsBySlug((prev) => ({ ...prev, [targetSlug]: result.messages.length }));
   }
 
-  function handleEditAdminMessage(id: string, nextText: string) {
+  async function handleEditAdminMessage(id: string, nextText: string) {
     if (!selectedCourse) return;
+    if (!(await verifyAdminSession())) {
+      setReplyError('Admin session expired. Please sign in again.');
+      return;
+    }
     const result = editCourseMessage(selectedCourse.slug, selectedCourse.name, id, nextText);
     if (!result.ok) {
       setReplyError('Unable to update message in browser storage.');
@@ -123,8 +162,12 @@ export function AdminDashboard() {
     setLoadedThread({ slug: selectedCourse.slug, list: result.messages });
   }
 
-  function handleDeleteAdminMessage(id: string) {
+  async function handleDeleteAdminMessage(id: string) {
     if (!selectedCourse) return;
+    if (!(await verifyAdminSession())) {
+      setReplyError('Admin session expired. Please sign in again.');
+      return;
+    }
     const result = deleteCourseMessage(selectedCourse.slug, selectedCourse.name, id);
     if (!result.ok) {
       setReplyError('Unable to delete message from browser storage.');
@@ -164,12 +207,34 @@ export function AdminDashboard() {
 
         <form onSubmit={handleUnlock} noValidate autoComplete="off" className="w-full space-y-4">
           <style>{`
+            #admin-email-input:focus,
+            #admin-email-input:focus-visible,
             #admin-pass-input:focus,
             #admin-pass-input:focus-visible {
               outline: none !important;
               box-shadow: none !important;
             }
           `}</style>
+          <div>
+            <label htmlFor="admin-email-input" className="mb-1.5 block pl-3 text-xs font-semibold text-muted-foreground">
+              Admin email
+            </label>
+            <div className="flex w-full items-center gap-2 rounded-full border border-[var(--color-rule-2)] bg-[var(--color-surface-card)] px-3 py-1.5 transition-[border-color,box-shadow] focus-within:border-[var(--color-accent)] focus-within:shadow-[0_0_0_3px_var(--color-accent-soft)]">
+              <Mail className="h-4 w-4 shrink-0 text-foreground/75" aria-hidden="true" />
+              <input
+                id="admin-email-input"
+                type="email"
+                name="mws-admin-email"
+                autoComplete="username"
+                placeholder="admin@mathswithswapnil.com"
+                value={emailInput}
+                onChange={(e) => setEmailInput(e.target.value)}
+                className="h-9 w-0 flex-grow bg-transparent text-sm text-foreground placeholder:text-foreground/50"
+                required
+              />
+            </div>
+          </div>
+
           <div>
             <label htmlFor="admin-pass-input" className="mb-1.5 block pl-3 text-xs font-semibold text-muted-foreground">
               Admin password
@@ -204,8 +269,8 @@ export function AdminDashboard() {
             </p>
           ) : null}
 
-          <button type="submit" className="button button-red w-full justify-center">
-            <span>Open Admin Dashboard</span>
+          <button type="submit" disabled={authLoading} className="button button-red w-full justify-center">
+            <span>{authLoading ? 'Verifying…' : 'Open Admin Dashboard'}</span>
           </button>
         </form>
       </div>

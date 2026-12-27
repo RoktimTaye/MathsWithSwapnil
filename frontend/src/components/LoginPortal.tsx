@@ -8,9 +8,14 @@ import { subjects } from '@/content/site';
 import { authApi, coursesApi, type AuthUser } from '@/lib/api';
 
 function getSafeReturnTo(raw?: string): string | null {
-  if (!raw) return null;
-  if (!raw.startsWith('/') || raw.startsWith('//')) return null;
-  return raw;
+  if (!raw || typeof window === 'undefined') return null;
+  try {
+    const parsed = new URL(raw, window.location.origin);
+    if (parsed.origin !== window.location.origin) return null;
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return null;
+  }
 }
 
 export function LoginPortal({ returnTo }: { returnTo?: string }) {
@@ -18,6 +23,10 @@ export function LoginPortal({ returnTo }: { returnTo?: string }) {
   const [checkingSession, setCheckingSession] = useState(true);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [enrolledSlugs, setEnrolledSlugs] = useState<string[] | null>(null);
+  const [enrollmentError, setEnrollmentError] = useState('');
+  const [enrollmentRetryKey, setEnrollmentRetryKey] = useState(0);
+  const [signOutError, setSignOutError] = useState('');
+  const [signingOut, setSigningOut] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -44,20 +53,27 @@ export function LoginPortal({ returnTo }: { returnTo?: string }) {
       subjects.map(async (subject) => {
         try {
           const res = await coursesApi.getBySlug(subject.slug);
-          return res.enrolled ? subject.slug : null;
+          return { slug: res.enrolled ? subject.slug : null, failed: false };
         } catch {
-          return null;
+          return { slug: null, failed: true };
         }
       })
     ).then((results) => {
-      if (!cancelled) {
-        setEnrolledSlugs(results.filter((slug): slug is string => slug !== null));
-      }
+      if (cancelled) return;
+      const loaded = results
+        .map((r) => r.slug)
+        .filter((slug): slug is string => slug !== null);
+      const anyFailed = results.some((r) => r.failed);
+      setEnrolledSlugs((prev) => {
+        if (loaded.length > 0) return loaded;
+        return anyFailed && prev ? prev : [];
+      });
+      setEnrollmentError(anyFailed ? 'Unable to verify your course enrollments right now.' : '');
     });
     return () => {
       cancelled = true;
     };
-  }, [user]);
+  }, [user, enrollmentRetryKey]);
 
   async function handleLogin(payload: { email: string; password: string }) {
     const res = await authApi.login(payload);
@@ -80,13 +96,18 @@ export function LoginPortal({ returnTo }: { returnTo?: string }) {
   }
 
   async function handleSignOut() {
+    setSignOutError('');
+    setSigningOut(true);
     try {
       await authApi.logout();
+      setUser(null);
+      setEnrolledSlugs(null);
+      setEnrollmentError('');
     } catch {
-      // Clear local UI state even if request fails
+      setSignOutError('Unable to sign out right now. Please try again.');
+    } finally {
+      setSigningOut(false);
     }
-    setUser(null);
-    setEnrolledSlugs(null);
   }
 
   if (checkingSession) {
@@ -120,37 +141,70 @@ export function LoginPortal({ returnTo }: { returnTo?: string }) {
                 Admin Dashboard
               </Link>
             ) : null}
-            <button type="button" className="button button-outline" onClick={handleSignOut}>
-              Sign out
+            <button
+              type="button"
+              className="button button-outline"
+              onClick={handleSignOut}
+              disabled={signingOut}
+            >
+              {signingOut ? 'Signing out…' : signOutError ? 'Retry sign out' : 'Sign out'}
             </button>
           </div>
         </div>
 
-        {enrolledSlugs === null ? (
+        {signOutError ? (
+          <p className="portal-error" role="alert" style={{ marginBottom: '1rem' }}>
+            {signOutError}
+          </p>
+        ) : null}
+
+        {enrolledSlugs === null && !enrollmentError ? (
           <p className="portal-note">Loading your enrolled courses…</p>
-        ) : enrolledCourses.length > 0 ? (
-          <div className="portal-track-grid">
-            {enrolledCourses.map((subject) => (
-              <Link key={subject.slug} href={`/learn/${subject.slug}`} className="portal-track-card">
-                <div className="portal-track-top">
-                  <span className="num">{subject.number}</span>
-                  <span>{subject.format}</span>
-                </div>
-                <h2>{subject.name}</h2>
-                <p>{subject.detail}</p>
-                <span className="portal-track-link">Open course player</span>
-              </Link>
-            ))}
-          </div>
         ) : (
-          <div style={{ marginTop: '1.5rem' }}>
-            <p className="portal-dash-sub" style={{ marginBottom: '1rem' }}>
-              You haven&apos;t enrolled in any courses yet.
-            </p>
-            <Link href="/courses" className="button button-red">
-              Browse Courses
-            </Link>
-          </div>
+          <>
+            {enrollmentError ? (
+              <div style={{ marginTop: '1rem', marginBottom: '1rem' }}>
+                <p className="portal-error" role="alert" style={{ marginBottom: '0.75rem' }}>
+                  {enrollmentError}
+                </p>
+                <button
+                  type="button"
+                  className="button button-outline"
+                  onClick={() => {
+                    setEnrollmentError('');
+                    setEnrollmentRetryKey((k) => k + 1);
+                  }}
+                >
+                  Retry loading courses
+                </button>
+              </div>
+            ) : null}
+
+            {enrolledCourses.length > 0 ? (
+              <div className="portal-track-grid">
+                {enrolledCourses.map((subject) => (
+                  <Link key={subject.slug} href={`/learn/${subject.slug}`} className="portal-track-card">
+                    <div className="portal-track-top">
+                      <span className="num">{subject.number}</span>
+                      <span>{subject.format}</span>
+                    </div>
+                    <h2>{subject.name}</h2>
+                    <p>{subject.detail}</p>
+                    <span className="portal-track-link">Open course player</span>
+                  </Link>
+                ))}
+              </div>
+            ) : !enrollmentError ? (
+              <div style={{ marginTop: '1.5rem' }}>
+                <p className="portal-dash-sub" style={{ marginBottom: '1rem' }}>
+                  You haven&apos;t enrolled in any courses yet.
+                </p>
+                <Link href="/courses" className="button button-red">
+                  Browse Courses
+                </Link>
+              </div>
+            ) : null}
+          </>
         )}
       </div>
     );

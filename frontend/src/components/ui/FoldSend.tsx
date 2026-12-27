@@ -86,10 +86,8 @@ const FoldSend = forwardRef<HTMLButtonElement, FoldSendProps>(function FoldSend(
   const fold = reduce ? 0 : Math.max(0, foldDuration);
   const flight = reduce ? 0 : Math.max(0, flightDuration);
 
-  const isReadyDisabled = disabled && stage === 'ready';
-
   const send = () => {
-    if (isReadyDisabled || lock.current) return;
+    if (disabled || lock.current) return;
     lock.current = true;
     const token = ++version.current;
     const active = () => token === version.current;
@@ -162,9 +160,9 @@ const FoldSend = forwardRef<HTMLButtonElement, FoldSendProps>(function FoldSend(
       type="button"
       className={`fold-send${className ? ` ${className}` : ''}`}
       data-state={stage}
-      disabled={isReadyDisabled}
+      disabled={disabled}
       aria-label={failed ? `Send failed. ${retryLabel}` : text}
-      aria-disabled={isReadyDisabled || pending || done}
+      aria-disabled={disabled || pending || done}
       aria-busy={pending}
       onClick={send}
       style={{
@@ -173,11 +171,11 @@ const FoldSend = forwardRef<HTMLButtonElement, FoldSendProps>(function FoldSend(
         height,
         borderRadius: Math.min(height / 2, radius),
         fontSize: Math.min(18, Math.max(13, height * 0.295)),
-        cursor: isReadyDisabled ? 'not-allowed' : pending ? 'progress' : done ? 'default' : 'pointer',
-        opacity: isReadyDisabled ? 0.5 : 1
+        cursor: disabled ? 'not-allowed' : pending ? 'progress' : done ? 'default' : 'pointer',
+        opacity: disabled ? 0.5 : 1
       }}
       initial={false}
-      whileTap={isReadyDisabled || pending || done || reduce ? undefined : { scale: 0.965 }}
+      whileTap={disabled || pending || done || reduce ? undefined : { scale: 0.965 }}
       transition={{ scale: { type: 'spring', stiffness: 520, damping: 27 } }}
     >
       <motion.span
