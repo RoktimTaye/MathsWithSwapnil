@@ -1,12 +1,13 @@
 import type { Metadata } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
+import { ComparisonStepStack } from '@/components/ComparisonStepStack';
 import { CourseCardGrid } from '@/components/CourseCardGrid';
 import { Faq } from '@/components/Faq';
 import { Motion } from '@/components/Motion';
 import { TrackMarquee } from '@/components/TrackMarquee';
 import { SonarGrid } from '@/components/ui/sonar-grid';
-import { comparisonRows, site, whyChooseItems } from '@/content/site';
+import { site, whyChooseItems } from '@/content/site';
 import { DEFAULT_OG_IMAGE, SITE_NAME, SITE_URL } from '@/lib/seo';
 
 export const metadata: Metadata = {
@@ -43,24 +44,6 @@ function PlayIcon() {
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
       <path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l10.8-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14Z" />
-    </svg>
-  );
-}
-
-function CheckIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-      <circle cx="10" cy="10" r="8.5" stroke="currentColor" strokeWidth="1.5" />
-      <path d="M6.5 10.2l2.3 2.3 4.7-5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function CrossIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-      <circle cx="10" cy="10" r="8.5" stroke="currentColor" strokeWidth="1.5" />
-      <path d="M7.2 7.2l5.6 5.6M12.8 7.2l-5.6 5.6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
     </svg>
   );
 }
@@ -157,23 +140,25 @@ export default function Home() {
                 </div>
               </div>
 
-              <Link className="shery-deck-media" href={site.catalogue} aria-label="Explore Maths With Swapnil courses">
-                <Image
-                  src="/images/swapnil-hero.png"
-                  alt="Swapnil, educator at Maths With Swapnil"
-                  fill
-                  sizes="(max-width: 900px) 100vw, 48vw"
-                  priority
-                  className="shery-deck-img"
-                />
-                <div className="shery-deck-overlay">
-                  <span>Start Learning</span>
-                  <span className="shery-deck-pill">
-                    <span>Explore Courses</span>
-                    <ArrowUpRight />
-                  </span>
-                </div>
-              </Link>
+              <div className="shery-deck-media-wrap">
+                <Link className="shery-deck-media" href={site.catalogue} aria-label="Explore Maths With Swapnil courses">
+                  <Image
+                    src="/images/swapnil-hero.png"
+                    alt="Swapnil, educator at Maths With Swapnil"
+                    fill
+                    sizes="(max-width: 900px) 100vw, 48vw"
+                    priority
+                    className="shery-deck-img"
+                  />
+                  <div className="shery-deck-overlay">
+                    <span>Start Learning</span>
+                    <span className="shery-deck-pill">
+                      <span>Explore Courses</span>
+                      <ArrowUpRight />
+                    </span>
+                  </div>
+                </Link>
+              </div>
             </div>
           </div>
           </SonarGrid>
@@ -359,9 +344,9 @@ export default function Home() {
           </div>
         </section>
 
-        {/* 7. Side-by-Side Comparison Cards */}
-        <section className="shery-section shery-section-paper" id="approach" aria-labelledby="compare-title">
-          <div className="container">
+        {/* 7. Interactive Comparison StepStack */}
+        <section className="shery-section shery-section-paper !pb-0" id="approach" aria-labelledby="compare-title">
+          <div className="container pb-8">
             <div className="shery-section-head" data-motion>
               <span className="shery-bracket-tag">
                 <span className="cb tl" aria-hidden="true" />
@@ -374,43 +359,8 @@ export default function Home() {
                 What Sets Us <span className="italic-accent">Apart</span> From Others
               </h2>
             </div>
-
-            <div className="shery-compare-grid" data-story-step>
-              <div className="shery-compare-card is-brand" data-story-child>
-                <div className="shery-compare-head">
-                  <Image src="/images/mws-logo.png" alt="Maths With Swapnil" width={118} height={47} />
-                </div>
-                <ul className="shery-compare-list">
-                  {comparisonRows.map((row) => (
-                    <li key={row.topic}>
-                      <span className="is-check"><CheckIcon /></span>
-                      <div>
-                        <strong>{row.topic}</strong>
-                        <p>{row.swapnil}</p>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              <div className="shery-compare-card is-other" data-story-child>
-                <div className="shery-compare-head">
-                  <h3>Typical Coaching</h3>
-                </div>
-                <ul className="shery-compare-list">
-                  {comparisonRows.map((row) => (
-                    <li key={row.topic}>
-                      <span className="is-cross"><CrossIcon /></span>
-                      <div>
-                        <strong>{row.topic}</strong>
-                        <p>{row.typical}</p>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
           </div>
+          <ComparisonStepStack />
         </section>
 
         {/* 8. Centered FAQ Accordion */}

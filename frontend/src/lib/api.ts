@@ -1,0 +1,121 @@
+export const API_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000').replace(/\/$/, '');
+
+export type AuthUser = {
+  id: string;
+  email: string;
+  fullName: string;
+  role: 'student' | 'admin';
+};
+
+export type BackendCourse = {
+  id: string;
+  slug: string;
+  title: string;
+  priceInr: number;
+  originalPriceInr: number | null;
+  enrolled?: boolean;
+};
+
+export type RazorpayOrderResponse = {
+  orderId: string;
+  amount: number;
+  currency: string;
+  keyId: string;
+};
+
+export type SubscriptionRecord = {
+  courseId: string;
+  courseSlug: string;
+  courseTitle: string;
+  status: string;
+  active: boolean;
+  currentPeriodEnd: string | null;
+  daysRemaining: number;
+  enrolledAt: string;
+};
+
+export class ApiError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (init.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  const res = await fetch(`${API_URL}${path}`, {
+    ...init,
+    headers,
+    credentials: 'include',
+    cache: 'no-store'
+  });
+
+  const isJson = res.headers.get('content-type')?.includes('application/json');
+  const data = isJson ? await res.json() : null;
+
+  if (!res.ok) {
+    const message =
+      (data && typeof data.error === 'string' && data.error) ||
+      `Request failed (${res.status})`;
+    throw new ApiError(res.status, message);
+  }
+
+  return data as T;
+}
+
+export const authApi = {
+  me: () => apiFetch<{ user: AuthUser }>('/api/auth/me'),
+  login: (payload: { email: string; password: string }) =>
+    apiFetch<{ user: AuthUser }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  register: (payload: { fullName: string; email: string; password: string }) =>
+    apiFetch<{ user: AuthUser }>('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  logout: () =>
+    apiFetch<{ ok: boolean }>('/api/auth/logout', {
+      method: 'POST'
+    })
+};
+
+export const coursesApi = {
+  getBySlug: (slug: string) =>
+    apiFetch<{ course: BackendCourse; enrolled: boolean }>(`/api/courses/${encodeURIComponent(slug)}`)
+};
+
+export const paymentsApi = {
+  createOrder: (courseId: string) =>
+    apiFetch<RazorpayOrderResponse>('/api/payments/create-order', {
+      method: 'POST',
+      body: JSON.stringify({ courseId })
+    }),
+  verify: (payload: {
+    razorpay_order_id: string;
+    razorpay_payment_id: string;
+    razorpay_signature: string;
+  }) =>
+    apiFetch<{ verified: boolean; courseId: string; currentPeriodEnd: string }>(
+      '/api/payments/verify',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      }
+    )
+};
+
+export const subscriptionApi = {
+  status: () =>
+    apiFetch<{ active: boolean; subscriptions: SubscriptionRecord[] }>(
+      '/api/subscription/status'
+    )
+};

@@ -1,0 +1,364 @@
+'use client';
+
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Check, Pencil, Smile, Trash2, X } from 'lucide-react';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import FoldSend from '@/components/ui/FoldSend';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import type { CourseMessage } from '@/lib/course-messenger';
+import { cn } from '@/lib/utils';
+
+const EMOJI_LIST = [
+  '👍', '❤️', '😂', '🙏', '🔥', '👏', '🤔', '✅',
+  '📚', '🧮', '📐', '🎯', '💡', '✨', '💯', '✍️'
+];
+
+type CourseChatPanelProps = {
+  title: string;
+  subtitle?: string;
+  messages: CourseMessage[];
+  viewerRole: 'student' | 'admin';
+  inputValue: string;
+  onInputChange: (val: string) => void;
+  onSend: () => Promise<void>;
+  onEditMessage?: (id: string, nextText: string) => void;
+  onDeleteMessage?: (id: string) => void;
+  placeholder: string;
+  sendLabel?: string;
+  disabled?: boolean;
+  loading?: boolean;
+  error?: string;
+  heightClassName?: string;
+};
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'U';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+export function CourseChatPanel({
+  title,
+  subtitle = '',
+  messages,
+  viewerRole,
+  inputValue,
+  onInputChange,
+  onSend,
+  onEditMessage,
+  onDeleteMessage,
+  placeholder,
+  sendLabel = 'Send',
+  disabled = false,
+  loading = false,
+  error = '',
+  heightClassName = 'h-[480px] sm:h-[520px]'
+}: CourseChatPanelProps) {
+  const scrollWrapRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const sendBtnRef = useRef<HTMLButtonElement>(null);
+  const lastCountRef = useRef(0);
+
+  const [showEmojis, setShowEmojis] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState('');
+
+  useEffect(() => {
+    const scrollToBottom = (smooth: boolean) => {
+      const viewport = scrollWrapRef.current?.querySelector(
+        '[data-slot="scroll-area-viewport"]'
+      ) as HTMLElement | null;
+      if (!viewport) return;
+      viewport.scrollTo({
+        top: viewport.scrollHeight,
+        behavior: smooth ? 'smooth' : 'auto'
+      });
+    };
+
+    const isNewMessage = lastCountRef.current > 0 && messages.length > lastCountRef.current;
+    lastCountRef.current = messages.length;
+
+    const raf = requestAnimationFrame(() => scrollToBottom(isNewMessage));
+    const timer = window.setTimeout(() => scrollToBottom(isNewMessage), 80);
+
+    const listEl = listRef.current;
+    const mo = listEl ? new MutationObserver(() => scrollToBottom(true)) : null;
+    if (listEl && mo) {
+      mo.observe(listEl, { childList: true, subtree: true });
+    }
+
+    return () => {
+      cancelAnimationFrame(raf);
+      window.clearTimeout(timer);
+      mo?.disconnect();
+    };
+  }, [messages.length, loading]);
+
+  function handleFormSubmit(e: FormEvent) {
+    e.preventDefault();
+    setShowEmojis(false);
+    sendBtnRef.current?.click();
+  }
+
+  function startEdit(msg: CourseMessage) {
+    setEditingId(msg.id);
+    setEditDraft(msg.text);
+  }
+
+  function commitEdit(id: string) {
+    const trimmed = editDraft.trim();
+    if (trimmed && onEditMessage) {
+      onEditMessage(id, trimmed);
+    }
+    setEditingId(null);
+    setEditDraft('');
+  }
+
+  return (
+    <div
+      className={cn(
+        'relative flex w-full flex-col rounded-[var(--radius-card)] border border-[var(--color-rule)] bg-[var(--color-surface-card)] shadow-sm',
+        heightClassName
+      )}
+    >
+      {/* Header */}
+      <div className="flex shrink-0 items-center justify-between gap-2 rounded-t-[var(--radius-card)] border-b border-[var(--color-rule)] bg-[var(--color-paper-2)] px-3.5 py-3 sm:px-4">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <Avatar className="h-9 w-9">
+            {viewerRole === 'student' ? (
+              <AvatarImage src="/images/swapnil-portrait.jpeg" alt="Swapnil Boruah" />
+            ) : (
+              <AvatarFallback className="bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
+                ST
+              </AvatarFallback>
+            )}
+          </Avatar>
+          <div className="min-w-0">
+            <h3 className="truncate text-sm font-bold text-foreground">{title}</h3>
+            {subtitle ? <p className="truncate text-xs text-muted-foreground">{subtitle}</p> : null}
+          </div>
+        </div>
+        <span className="num shrink-0 rounded-full border border-[var(--color-rule-2)] bg-[var(--color-surface-card)] px-2.5 py-0.5 text-[11px] font-semibold text-muted-foreground">
+          {messages.length} {messages.length === 1 ? 'msg' : 'msgs'}
+        </span>
+      </div>
+
+      {/* Scrollable Message Canvas */}
+      <div
+        className="relative min-h-0 flex-1 bg-[var(--color-paper)]"
+        style={{
+          backgroundImage:
+            'radial-gradient(circle at 1px 1px, var(--color-rule) 1px, transparent 0)',
+          backgroundSize: '20px 20px'
+        }}
+      >
+        <div ref={scrollWrapRef} className="h-full">
+          <ScrollArea className="h-full">
+            <div
+              ref={listRef}
+              className="flex min-h-full flex-col justify-end space-y-3 p-3 pb-5 sm:p-4 sm:pb-6"
+            >
+              {loading ? (
+                <p className="py-8 text-center text-sm text-muted-foreground">
+                  Loading messages…
+                </p>
+              ) : (
+                messages.map((msg) => {
+                  const isOwn = msg.sender === viewerRole;
+                  const isAdmin = msg.sender === 'admin';
+                  const isEditing = editingId === msg.id;
+                  const canModify = isOwn && msg.id !== 'welcome-1';
+
+                  return (
+                    <div
+                      key={msg.id}
+                      className={cn(
+                        'chat-bubble-row flex items-end gap-2',
+                        isOwn ? 'flex-row-reverse' : 'flex-row'
+                      )}
+                    >
+                      <Avatar className="h-7 w-7">
+                        {isAdmin ? (
+                          <AvatarImage src="/images/swapnil-portrait.jpeg" alt={msg.senderName} />
+                        ) : (
+                          <AvatarFallback className="bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
+                            {getInitials(msg.senderName)}
+                          </AvatarFallback>
+                        )}
+                      </Avatar>
+
+                      <div
+                        className={cn(
+                          'flex max-w-[82%] sm:max-w-[72%] flex-col gap-1',
+                          isOwn ? 'items-end' : 'items-start'
+                        )}
+                      >
+                        {msg.lessonTitle && viewerRole === 'admin' ? (
+                          <span className="max-w-full truncate rounded-md border border-[var(--color-rule)] bg-[var(--color-surface-card)] px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                            Re: {msg.lessonTitle}
+                          </span>
+                        ) : null}
+
+                        <div
+                          className={cn(
+                            'chat-bubble rounded-2xl px-3.5 py-2 text-sm leading-relaxed shadow-xs break-words [overflow-wrap:anywhere]',
+                            isOwn
+                              ? 'rounded-br-xs bg-[#ff0000] text-[#fffbfa]'
+                              : 'rounded-bl-xs border border-[var(--color-rule)] bg-[var(--color-surface-card)] text-foreground'
+                          )}
+                        >
+                          <div className="mb-0.5 flex items-center gap-2 whitespace-nowrap text-[10px] opacity-85">
+                            <span className="font-semibold">{msg.senderName}</span>
+                            <span>{msg.sentAt}</span>
+                            {msg.edited ? <span>· edited</span> : null}
+                          </div>
+
+                          {isEditing ? (
+                            <div className="mt-1 flex items-center gap-1.5">
+                              <input
+                                type="text"
+                                value={editDraft}
+                                onChange={(e) => setEditDraft(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    commitEdit(msg.id);
+                                  } else if (e.key === 'Escape') {
+                                    setEditingId(null);
+                                  }
+                                }}
+                                aria-label="Edit message"
+                                className="min-w-0 flex-1 rounded-lg bg-black/20 px-2.5 py-1 text-sm text-white placeholder:text-white/60 focus:outline-none"
+                                autoFocus
+                              />
+                              <button
+                                type="button"
+                                aria-label="Save edit"
+                                onClick={() => commitEdit(msg.id)}
+                                className="rounded-md bg-white/20 p-1.5 text-white hover:bg-white/30"
+                              >
+                                <Check className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label="Cancel edit"
+                                onClick={() => setEditingId(null)}
+                                className="rounded-md bg-white/15 p-1.5 text-white hover:bg-white/25"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          ) : (
+                            <div>{msg.text}</div>
+                          )}
+                        </div>
+
+                        {canModify && !isEditing && (onEditMessage || onDeleteMessage) ? (
+                          <div className="flex items-center gap-1 px-1">
+                            {onEditMessage ? (
+                              <button
+                                type="button"
+                                onClick={() => startEdit(msg)}
+                                aria-label="Edit message"
+                                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-[var(--color-paper-2)] hover:text-foreground"
+                              >
+                                <Pencil className="h-3 w-3" />
+                                <span>Edit</span>
+                              </button>
+                            ) : null}
+                            {onDeleteMessage ? (
+                              <button
+                                type="button"
+                                onClick={() => onDeleteMessage(msg.id)}
+                                aria-label="Delete message"
+                                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)]"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                                <span>Delete</span>
+                              </button>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </ScrollArea>
+        </div>
+      </div>
+
+      {/* Composer + Emoji Picker */}
+      <div className="relative z-20 shrink-0 rounded-b-[var(--radius-card)] border-t border-[var(--color-rule)] bg-[var(--color-surface-card)] p-2.5 sm:p-3">
+        {showEmojis ? (
+          <div
+            role="dialog"
+            aria-label="Emoji picker"
+            className="absolute bottom-[calc(100%+8px)] left-2 right-2 z-30 grid grid-cols-8 gap-1 rounded-2xl border border-[var(--color-rule)] bg-[var(--color-surface-card)] p-2 shadow-xl sm:left-3 sm:right-auto sm:w-72"
+          >
+            {EMOJI_LIST.map((emoji) => (
+              <button
+                key={emoji}
+                type="button"
+                onClick={() => {
+                  onInputChange(`${inputValue}${emoji}`);
+                  setShowEmojis(false);
+                }}
+                className="flex h-9 items-center justify-center rounded-lg text-lg transition-colors hover:bg-[var(--color-paper-2)]"
+                aria-label={`Insert ${emoji}`}
+              >
+                {emoji}
+              </button>
+            ))}
+          </div>
+        ) : null}
+
+        {error ? (
+          <p className="portal-error mb-2" role="alert">
+            {error}
+          </p>
+        ) : null}
+
+        <form className="chat-form flex items-center gap-1.5 sm:gap-2" onSubmit={handleFormSubmit}>
+          <button
+            type="button"
+            aria-label="Toggle emoji picker"
+            aria-expanded={showEmojis}
+            disabled={disabled}
+            onClick={() => setShowEmojis((prev) => !prev)}
+            className="flex h-11 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--color-rule-2)] bg-[var(--color-paper)] text-muted-foreground transition-colors hover:border-[var(--color-accent)] hover:text-foreground disabled:opacity-50 sm:w-11"
+          >
+            <Smile className="h-5 w-5" />
+          </button>
+
+          <input
+            type="text"
+            placeholder={placeholder}
+            value={inputValue}
+            onChange={(e) => onInputChange(e.target.value)}
+            disabled={disabled}
+            className="min-h-[44px] min-w-0 flex-1 rounded-full border border-[var(--color-rule-2)] bg-[var(--color-paper)] px-3.5 text-sm text-foreground placeholder:text-muted-foreground focus:border-[var(--color-accent)] focus:outline-none focus-visible:outline-none sm:px-4"
+          />
+
+          <FoldSend
+            ref={sendBtnRef}
+            onSend={onSend}
+            label={sendLabel === 'Send' ? 'Send' : sendLabel}
+            pendingLabel="Sending"
+            successLabel="Sent"
+            retryLabel="Retry"
+            width={118}
+            height={44}
+            radius={15}
+            foldDuration={480}
+            flightDuration={570}
+            resetDelay={1700}
+            disabled={disabled || !inputValue.trim()}
+          />
+        </form>
+      </div>
+    </div>
+  );
+}

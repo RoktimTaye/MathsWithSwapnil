@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Motion } from '@/components/Motion';
 import { StoryHero } from '@/components/StoryHero';
+import SkewCards from '@/components/ui/gradient-card-showcase';
 import { methodSteps, site } from '@/content/site';
 import { buildPageMetadata } from '@/lib/seo';
 
@@ -43,15 +44,17 @@ export default function ApproachPage() {
               <h2>From concept to question.</h2>
               <p>Each stage gives the next one a stronger foundation.</p>
             </div>
-            <ol className="story-steps" data-story-step>
-              {methodSteps.map((step) => (
-                <li data-story-child key={step.number}>
-                  <span className="num">{step.number}</span>
-                  <h3>{step.title}</h3>
-                  <p>{step.detail}</p>
-                </li>
-              ))}
-            </ol>
+            <SkewCards
+              cards={methodSteps.map((step, i) => ({
+                number: step.number,
+                title: step.title,
+                desc: step.detail,
+                href: i === 0 ? '/courses' : i === 1 ? '/courses/adre' : '/learn/adre',
+                ctaLabel: i === 0 ? 'Explore courses' : i === 1 ? 'View ADRE track' : 'Open player',
+                gradientFrom: i === 0 ? '#ff0000' : i === 1 ? '#cc0000' : '#ff3b30',
+                gradientTo: i === 0 ? '#ff6b35' : i === 1 ? '#ff0058' : '#ffbc00'
+              }))}
+            />
           </div>
         </section>
 

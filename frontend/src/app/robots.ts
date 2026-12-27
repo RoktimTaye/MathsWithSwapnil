@@ -7,7 +7,7 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: '*',
         allow: '/',
-        disallow: ['/admin', '/login', '/learn/', '/api/', '/wp-admin', '/wp-login.php']
+        disallow: ['/admin', '/adminswapnil', '/login', '/learn/', '/api/', '/wp-admin', '/wp-login.php']
       }
     ],
     sitemap: `${SITE_URL}/sitemap.xml`

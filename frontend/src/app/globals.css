@@ -5,6 +5,24 @@
 @import url("./base.css");
 @import "tailwindcss";
 
+@theme inline {
+  --color-background: var(--color-paper);
+  --color-foreground: var(--color-ink);
+  --color-card: var(--color-surface-card);
+  --color-card-foreground: var(--color-ink);
+  --color-muted: var(--color-paper-3);
+  --color-muted-foreground: var(--color-muted);
+  --color-border: var(--color-rule);
+  --color-primary: var(--color-accent);
+  --color-primary-foreground: var(--color-accent-ink);
+  --color-secondary: var(--color-paper-2);
+  --color-destructive: var(--color-accent-deep);
+  --color-chart-1: #ff0000;
+  --color-chart-3: #ff4d4d;
+  --color-chart-4: #cc0000;
+  --color-chart-5: #990000;
+}
+
 /* View transition smooth circular theme reveal */
 ::view-transition-old(root),
 ::view-transition-new(root) {
@@ -27,8 +45,7 @@
 
 /* Invert white transparent logo in light (day) mode so it remains razor sharp */
 html:not(.dark) .brand img,
-html:not(.dark) .footer-brand img,
-html:not(.dark) .shery-compare-head img {
+html:not(.dark) .footer-brand img {
   filter: invert(1);
 }
 
@@ -343,18 +360,15 @@ html:not(.dark) .shery-compare-head img {
   margin-top: var(--space-lg);
 }
 
-/* Sheryians Hero Bento Deck */
+/* Sheryians Hero Bento Deck — Clean Separate Cards */
 .shery-hero-deck {
   width: 100%;
   max-width: 1100px;
   margin-top: var(--space-xl);
-  padding: var(--space-md);
+  padding: 0;
   display: grid;
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
   gap: var(--space-md);
-  border: var(--rule-hair) solid var(--color-rule);
-  border-radius: var(--radius-media);
-  background: var(--color-surface-card);
   text-align: left;
 }
 .shery-deck-left { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-md); }
@@ -363,9 +377,14 @@ html:not(.dark) .shery-compare-head img {
   flex-direction: column;
   gap: var(--space-xs);
   padding: var(--space-lg);
-  border: var(--rule-hair) solid var(--color-rule);
+  border: var(--rule-hair) solid var(--color-rule-2);
   border-radius: var(--radius-card);
-  background: var(--color-paper-2);
+  background: var(--color-surface-card);
+  transition: transform var(--dur-mid) var(--ease-out), border-color var(--dur-mid) var(--ease-out);
+}
+.shery-deck-stat:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 0, 0, 0.45);
 }
 .shery-deck-icon { font-family: var(--font-display); font-size: var(--text-2xl); font-weight: 700; color: var(--color-accent); line-height: 1; }
 .shery-deck-stat strong { font-family: var(--font-display); font-size: var(--text-lg); color: var(--color-ink); }
@@ -377,9 +396,9 @@ html:not(.dark) .shery-compare-head img {
   justify-content: space-between;
   gap: var(--space-md);
   padding: var(--space-lg);
-  border: var(--rule-hair) solid var(--color-rule);
+  border: var(--rule-hair) solid var(--color-rule-2);
   border-radius: var(--radius-card);
-  background: var(--color-paper-3);
+  background: var(--color-surface-card);
   color: var(--color-ink);
 }
 .shery-deck-banner p { font-family: var(--font-display); font-size: clamp(1.1rem, 1.8vw, 1.4rem); font-weight: 600; line-height: 1.2; max-width: 26ch; }
@@ -396,9 +415,15 @@ html:not(.dark) .shery-compare-head img {
   white-space: nowrap;
 }
 .shery-deck-banner-link:hover { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-accent-ink); }
+.shery-deck-media-wrap {
+  display: flex;
+  min-height: 300px;
+}
 .shery-deck-media {
   position: relative;
+  flex: 1;
   min-height: 300px;
+  border: var(--rule-hair) solid var(--color-rule-2);
   border-radius: var(--radius-card);
   overflow: hidden;
   background: var(--color-accent);
@@ -423,27 +448,16 @@ html:not(.dark) .shery-compare-head img {
   gap: var(--space-xs);
   padding: var(--space-xs) var(--space-md);
   border-radius: var(--radius-pill);
-  background: var(--color-accent-ink);
-  color: var(--color-collage-ink);
+  background: #ffffff;
+  color: #121215;
   font-size: var(--text-xs);
   font-weight: 700;
+  transition: background-color var(--dur-short) var(--ease-out), color var(--dur-short) var(--ease-out);
 }
-
-/* 2. Marquee */
-.marquee-band {
-  background: var(--color-paper-2);
-  color: var(--color-ink-2);
-  padding-block: var(--space-md);
-  border-top: var(--rule-hair) solid var(--color-rule);
-  border-bottom: var(--rule-hair) solid var(--color-rule);
-  overflow: hidden;
+.shery-deck-media:hover .shery-deck-pill {
+  background: #ff0000;
+  color: #ffffff;
 }
-.marquee-viewport { width: 100%; overflow: hidden; }
-.marquee-track { display: flex; width: max-content; animation: mws-marquee 32s linear infinite; }
-.marquee-band:hover .marquee-track { animation-play-state: paused; }
-.marquee-group { display: flex; align-items: center; gap: var(--space-xl); margin: 0; padding: 0 var(--space-md); list-style: none; }
-.marquee-item span { font-family: var(--font-display); font-size: clamp(0.95rem, 1.3vw, 1.15rem); font-weight: 600; white-space: nowrap; opacity: 0.75; }
-@keyframes mws-marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
 
 /* Shared Sections */
 .shery-section { padding-block: clamp(64px, 7.5vw, 104px); }
@@ -760,19 +774,6 @@ html:not(.dark) .shery-compare-head img {
 }
 .collage-label strong { display: block; font-family: var(--font-display); font-size: var(--text-md); }
 .collage-label span { font-size: var(--text-xs); opacity: 0.85; }
-
-/* 7. Comparison Cards */
-.shery-compare-grid { max-width: 960px; margin-inline: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap-columns); }
-.shery-compare-card { border-radius: var(--radius-card); padding: var(--space-xl) var(--space-lg); border: var(--rule-hair) solid var(--color-rule); background: var(--color-surface-card); }
-.shery-compare-card.is-brand { border-color: var(--color-accent); background: var(--color-paper-2); }
-.shery-compare-head { padding-bottom: var(--space-md); margin-bottom: var(--space-md); border-bottom: var(--rule-hair) solid var(--color-rule); display: flex; align-items: center; min-height: 44px; }
-.shery-compare-head h3 { font-size: var(--text-xl); color: var(--color-muted); }
-.shery-compare-list { display: flex; flex-direction: column; gap: var(--space-md); margin: 0; padding: 0; list-style: none; }
-.shery-compare-list li { display: flex; align-items: flex-start; gap: var(--space-sm); }
-.shery-compare-list .is-check { color: var(--color-check); flex: none; margin-top: var(--space-3xs); }
-.shery-compare-list .is-cross { color: var(--color-cross); flex: none; margin-top: var(--space-3xs); }
-.shery-compare-list strong { display: block; font-size: var(--text-sm); color: var(--color-ink); margin-bottom: var(--space-3xs); }
-.shery-compare-list p { font-size: var(--text-sm); color: var(--color-muted); line-height: 1.45; }
 
 /* 8. FAQ */
 .shery-faq-wrap { max-width: 820px; }
@@ -1238,7 +1239,7 @@ html:not(.dark) .shery-compare-head img {
 
 /* Admin Dashboard UI (/admin) */
 .adm-page { padding-block: var(--space-lg) var(--space-3xl); background: var(--color-paper); }
-.adm-shell { display: grid; grid-template-columns: 60px minmax(0, 1fr); gap: var(--space-lg); padding: var(--space-lg); border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-media); background: var(--color-paper-2); }
+.adm-shell { display: grid; grid-template-columns: 60px minmax(0, 1fr); gap: var(--space-xl); padding: 0; border: 0; border-radius: 0; background: transparent; }
 .adm-rail { display: flex; flex-direction: column; align-items: center; gap: var(--space-sm); padding-block: var(--space-md); border-radius: var(--radius-card); background: var(--color-surface-card); border: var(--rule-hair) solid var(--color-rule); }
 .adm-rail button, .adm-rail-link { width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--color-muted); cursor: pointer; }
 .adm-rail button.is-active, .adm-rail button:hover, .adm-rail-link:hover { background: var(--color-accent-soft); color: var(--color-accent); }
@@ -1372,7 +1373,6 @@ html:not(.dark) .shery-compare-head img {
   .menu-toggle { display: inline-flex; }
   .shery-hero-deck,
   .shery-yt-showcase,
-  .shery-compare-grid,
   .page-hero-grid,
   .page-section-heading,
   .about-story-grid,

@@ -5,6 +5,7 @@ export type CourseMessage = {
   lessonTitle?: string;
   text: string;
   sentAt: string;
+  edited?: boolean;
 };
 
 const KEY_PREFIX = 'mws-course-messenger-';
@@ -143,6 +144,50 @@ export function appendCourseMessage(
     try {
       localStorage.setItem(getCourseMessengerStorageKey(slug), JSON.stringify(merged));
       return { ok: true, messages: merged };
+    } catch {
+      return { ok: false, messages: latest };
+    }
+  });
+}
+
+/** Updates a message's text in place under the cross-tab lock. */
+export function editCourseMessage(
+  slug: string,
+  courseName: string,
+  messageId: string,
+  nextText: string
+): { ok: boolean; messages: CourseMessage[] } {
+  const trimmed = nextText.trim();
+  if (typeof window === 'undefined' || !trimmed) {
+    return { ok: false, messages: loadCourseMessages(slug, courseName) };
+  }
+  return withCourseStorageLock(slug, () => {
+    const latest = loadCourseMessages(slug, courseName);
+    const updated = latest.map((m) =>
+      m.id === messageId ? { ...m, text: trimmed, edited: true } : m
+    );
+    try {
+      localStorage.setItem(getCourseMessengerStorageKey(slug), JSON.stringify(updated));
+      return { ok: true, messages: updated };
+    } catch {
+      return { ok: false, messages: latest };
+    }
+  });
+}
+
+/** Deletes a message by ID under the cross-tab lock. */
+export function deleteCourseMessage(
+  slug: string,
+  courseName: string,
+  messageId: string
+): { ok: boolean; messages: CourseMessage[] } {
+  if (typeof window === 'undefined') return { ok: false, messages: defaultMessages(courseName) };
+  return withCourseStorageLock(slug, () => {
+    const latest = loadCourseMessages(slug, courseName);
+    const updated = latest.filter((m) => m.id !== messageId);
+    try {
+      localStorage.setItem(getCourseMessengerStorageKey(slug), JSON.stringify(updated));
+      return { ok: true, messages: updated };
     } catch {
       return { ok: false, messages: latest };
     }

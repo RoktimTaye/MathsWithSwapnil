@@ -3,6 +3,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { CourseDetailTabs } from '@/components/CourseDetailTabs';
+import { EnrollButton } from '@/components/EnrollButton';
 import { Motion } from '@/components/Motion';
 import { adreLessons } from '@/content/adre-lessons';
 import { getSubjectBySlug, subjects } from '@/content/site';
@@ -107,12 +108,14 @@ export default async function CourseDetailPage({ params }: { params: Promise<{ s
                 {subject.overview}
               </p>
               <div className="detail-actions" data-hero-reveal>
-                <Link href={`/learn/${subject.slug}`} className="button button-red" data-magnetic>
+                <EnrollButton
+                  slug={subject.slug}
+                  courseName={subject.name}
+                  priceInr={subject.price}
+                />
+                <Link href={`/learn/${subject.slug}`} className="button button-outline">
                   <span>Open Course Player</span>
                   <ArrowRight />
-                </Link>
-                <Link href={`/login?returnTo=/learn/${subject.slug}`} className="button button-outline">
-                  <span>Student Login</span>
                 </Link>
               </div>
             </div>

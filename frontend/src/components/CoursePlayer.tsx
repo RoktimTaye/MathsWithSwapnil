@@ -1,11 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { CheckCircle2, FileText, MessageSquare, PlayCircle, Send } from 'lucide-react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { CheckCircle2, FileText, Lock, MessageSquare, PlayCircle } from 'lucide-react';
+import { CourseChatPanel } from '@/components/ui/CourseChatPanel';
 import { adreLessons, sampleQuizQuestions } from '@/content/adre-lessons';
 import type { Subject } from '@/content/site';
-import { appendCourseMessage, createCourseMessage, getCourseMessengerStorageKey, loadCourseMessages, type CourseMessage } from '@/lib/course-messenger';
+import { authApi, subscriptionApi, type SubscriptionRecord } from '@/lib/api';
+import { appendCourseMessage, createCourseMessage, deleteCourseMessage, editCourseMessage, getCourseMessengerStorageKey, loadCourseMessages, type CourseMessage } from '@/lib/course-messenger';
 
 const TOOL_TABS = ['notes', 'quiz', 'messenger'] as const;
 type ToolTab = (typeof TOOL_TABS)[number];
@@ -28,6 +30,8 @@ export function CoursePlayer({ subject, initialLessonId }: { subject: Subject; i
   const [activeId, setActiveId] = useState(resolvedInitialId);
   const [completedIds, setCompletedIds] = useState<string[]>([]);
   const [toolTab, setToolTab] = useState<ToolTab>('notes');
+  const [subChecked, setSubChecked] = useState(false);
+  const [subscription, setSubscription] = useState<SubscriptionRecord | null>(null);
   const toolTabRefs = useRef<Record<ToolTab, HTMLButtonElement | null>>({
     notes: null,
     quiz: null,
@@ -42,6 +46,44 @@ export function CoursePlayer({ subject, initialLessonId }: { subject: Subject; i
   const [msgInput, setMsgInput] = useState('');
   const [msgError, setMsgError] = useState('');
   const [messages, setMessages] = useState<CourseMessage[]>([]);
+  const [studentName, setStudentName] = useState('You');
+
+  useEffect(() => {
+    let cancelled = false;
+    authApi
+      .me()
+      .then((res) => {
+        if (!cancelled && res.user?.fullName) {
+          setStudentName(res.user.fullName);
+        }
+      })
+      .catch(() => {
+        // visitor or not signed in
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    subscriptionApi
+      .status()
+      .then((res) => {
+        if (cancelled) return;
+        const match = res.subscriptions.find((s) => s.courseSlug === subject.slug) ?? null;
+        setSubscription(match);
+      })
+      .catch(() => {
+        if (!cancelled) setSubscription(null);
+      })
+      .finally(() => {
+        if (!cancelled) setSubChecked(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [subject.slug]);
 
   useEffect(() => {
     const progressKey = `mws-progress-${subject.slug}`;
@@ -76,6 +118,8 @@ export function CoursePlayer({ subject, initialLessonId }: { subject: Subject; i
   }, [subject.slug, subject.name]);
 
   const activeLesson = lessons.find((l) => l.id === activeId) ?? lessons[0];
+  const hasActiveSubscription = Boolean(subscription?.active);
+  const canWatchLesson = Boolean(activeLesson?.isFreePreview || hasActiveSubscription);
   const progressPct = Math.round((completedIds.length / Math.max(1, lessons.length)) * 100);
 
   function toggleComplete(id: string) {
@@ -104,19 +148,38 @@ export function CoursePlayer({ subject, initialLessonId }: { subject: Subject; i
 
   const scoreCount = sampleQuizQuestions.filter((q) => answers[q.id] === q.correctIndex).length;
 
-  function handleSendMessage(e: FormEvent) {
-    e.preventDefault();
+  async function sendStudentMessage() {
     const text = msgInput.trim();
     if (!text) return;
 
-    const nextMsg = createCourseMessage('student', 'Student', text, activeLesson?.title);
+    const nextMsg = createCourseMessage('student', studentName, text, activeLesson?.title);
     const result = appendCourseMessage(subject.slug, subject.name, nextMsg);
     if (!result.ok) {
       setMsgError('Unable to save message to browser storage. Please try again.');
-      return;
+      throw new Error('Storage write failed');
     }
     setMsgError('');
     setMsgInput('');
+    setMessages(result.messages);
+  }
+
+  function handleEditStudentMessage(id: string, nextText: string) {
+    const result = editCourseMessage(subject.slug, subject.name, id, nextText);
+    if (!result.ok) {
+      setMsgError('Unable to update message in browser storage.');
+      return;
+    }
+    setMsgError('');
+    setMessages(result.messages);
+  }
+
+  function handleDeleteStudentMessage(id: string) {
+    const result = deleteCourseMessage(subject.slug, subject.name, id);
+    if (!result.ok) {
+      setMsgError('Unable to delete message from browser storage.');
+      return;
+    }
+    setMsgError('');
     setMessages(result.messages);
   }
 
@@ -145,7 +208,12 @@ export function CoursePlayer({ subject, initialLessonId }: { subject: Subject; i
           <h1>{subject.name} — Course Player</h1>
         </div>
         <div className="learn-progress-pill num">
-          <span>{completedIds.length} / {lessons.length} completed ({progressPct}%)</span>
+          <span>
+            {completedIds.length} / {lessons.length} completed ({progressPct}%)
+            {subscription?.active
+              ? ` · Expires in ${subscription.daysRemaining} ${subscription.daysRemaining === 1 ? 'day' : 'days'}`
+              : ''}
+          </span>
           <div className="learn-progress-track">
             <div className="learn-progress-fill" style={{ width: `${progressPct}%` }} />
           </div>
@@ -156,13 +224,35 @@ export function CoursePlayer({ subject, initialLessonId }: { subject: Subject; i
         <div className="learn-stage">
           <div className="learn-video-frame">
             <div className="learn-video-overlay">
-              <PlayCircle size={48} />
-              <strong>{activeLesson?.title}</strong>
-              <span>
-                {activeLesson?.isFreePreview
-                  ? 'Free preview player frame (ready for YouTube / Bunny Stream embed)'
-                  : 'Lesson player frame (ready for signed Bunny Stream token)'}
-              </span>
+              {subChecked && !canWatchLesson ? (
+                <>
+                  <Lock size={44} aria-hidden="true" />
+                  <strong>{activeLesson?.title}</strong>
+                  <span>
+                    {subscription
+                      ? `Your 30-day access has expired. Renew for ₹${subject.price} to unlock all ${lessons.length} lessons.`
+                      : `Enroll in ${subject.name} (₹${subject.price}) to unlock all ${lessons.length} lessons, PDF notes & doubt messenger.`}
+                  </span>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginTop: '0.5rem', justifyContent: 'center' }}>
+                    <Link href={`/courses/${subject.slug}`} className="button button-red">
+                      {subscription ? `Renew for ₹${subject.price}` : `Enroll Now — ₹${subject.price}`}
+                    </Link>
+                    <Link href={`/login?returnTo=${encodeURIComponent(`/learn/${subject.slug}`)}`} className="button button-outline">
+                      Student Login
+                    </Link>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <PlayCircle size={48} />
+                  <strong>{activeLesson?.title}</strong>
+                  <span>
+                    {activeLesson?.isFreePreview
+                      ? 'Free preview player frame (ready for YouTube / Bunny Stream embed)'
+                      : 'Lesson player frame (ready for signed Bunny Stream token)'}
+                  </span>
+                </>
+              )}
             </div>
           </div>
 
@@ -296,32 +386,20 @@ export function CoursePlayer({ subject, initialLessonId }: { subject: Subject; i
                 id="learn-panel-messenger"
                 role="tabpanel"
                 aria-labelledby="learn-tab-messenger"
-                className="learn-tool-card"
               >
-                <div className="msg-head">
-                  <h3>{subject.name} Messenger</h3>
-                  <span>Direct to Swapnil Boruah · Replies visible in /admin</span>
-                </div>
-                <div className="chat-log">
-                  {messages.map((m) => (
-                    <div key={m.id} className={`chat-bubble ${m.sender === 'student' ? 'user' : 'assistant'}`}>
-                      <small className="chat-meta">{m.senderName} · {m.sentAt}</small>
-                      <div>{m.text}</div>
-                    </div>
-                  ))}
-                </div>
-                {msgError ? <p className="portal-error" role="alert">{msgError}</p> : null}
-                <form className="chat-form" onSubmit={handleSendMessage}>
-                  <input
-                    type="text"
-                    placeholder={`Message Swapnil Sir about ${subject.name}...`}
-                    value={msgInput}
-                    onChange={(e) => setMsgInput(e.target.value)}
-                  />
-                  <button type="submit" className="button button-red" aria-label="Send message">
-                    <Send size={15} />
-                  </button>
-                </form>
+                <CourseChatPanel
+                  title={`${subject.name} Messenger`}
+                  messages={messages}
+                  viewerRole="student"
+                  inputValue={msgInput}
+                  onInputChange={setMsgInput}
+                  onSend={sendStudentMessage}
+                  onEditMessage={handleEditStudentMessage}
+                  onDeleteMessage={handleDeleteStudentMessage}
+                  placeholder={`Message Swapnil Sir about ${subject.name}...`}
+                  sendLabel="Send"
+                  error={msgError}
+                />
               </div>
             ) : null}
           </div>
@@ -345,7 +423,9 @@ export function CoursePlayer({ subject, initialLessonId }: { subject: Subject; i
                   >
                     <span className="num">{lesson.number}</span>
                     <span className="learn-lesson-title">{lesson.title}</span>
-                    <span className="learn-lesson-dur">{lesson.duration}</span>
+                    <span className="learn-lesson-dur">
+                      {!hasActiveSubscription && !lesson.isFreePreview ? 'Locked' : lesson.duration}
+                    </span>
                   </button>
                 </li>
               );

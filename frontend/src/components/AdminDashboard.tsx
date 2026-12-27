@@ -3,26 +3,25 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowUpRight, BarChart3, Bell, BookOpen, Home, MessageSquare, Search, Send, Settings, Users } from 'lucide-react';
+import { ArrowUpRight, BookOpen, Eye, EyeOff, Home, Lock, LogOut, MessageSquare } from 'lucide-react';
+import { CourseChatPanel } from '@/components/ui/CourseChatPanel';
+import { adreLessons } from '@/content/adre-lessons';
 import { subjects } from '@/content/site';
-import { appendCourseMessage, createCourseMessage, loadCourseMessages, type CourseMessage } from '@/lib/course-messenger';
+import { appendCourseMessage, createCourseMessage, deleteCourseMessage, editCourseMessage, loadCourseMessages, type CourseMessage } from '@/lib/course-messenger';
 
-type AdminTab = 'overview' | 'courses' | 'messages' | 'students';
+type AdminTab = 'overview' | 'courses' | 'messages';
 
-const barData = [
-  { month: 'Jan', h: 56, active: false },
-  { month: 'Feb', h: 36, active: false },
-  { month: 'Mar', h: 66, active: false },
-  { month: 'Apr', h: 48, active: false },
-  { month: 'May', h: 86, active: true },
-  { month: 'Jun', h: 58, active: false }
-];
-
-const dots = Array.from({ length: 35 }, (_, i) => i >= 24);
+const ADMIN_PASSCODE = process.env.NEXT_PUBLIC_ADMIN_PASSCODE || 'swapnil@2026';
+const SESSION_KEY = 'mws-admin-unlocked';
 
 export function AdminDashboard() {
+  const [unlocked, setUnlocked] = useState(false);
+  const [checkedSession, setCheckedSession] = useState(false);
+  const [passInput, setPassInput] = useState('');
+  const [showPass, setShowPass] = useState(false);
+  const [authError, setAuthError] = useState('');
+
   const [tab, setTab] = useState<AdminTab>('overview');
-  const [query, setQuery] = useState('');
   const [selectedSlug, setSelectedSlug] = useState(subjects[0]?.slug ?? 'adre');
   const [loadedThread, setLoadedThread] = useState<{ slug: string; list: CourseMessage[] } | null>(null);
   const [countsBySlug, setCountsBySlug] = useState<Record<string, number>>({});
@@ -33,9 +32,24 @@ export function AdminDashboard() {
   const replyText = selectedCourse ? (draftsBySlug[selectedCourse.slug] ?? '') : '';
   const isThreadReady = Boolean(selectedCourse && loadedThread?.slug === selectedCourse.slug);
   const visibleMessages = isThreadReady && loadedThread ? loadedThread.list : [];
+  const totalMessages = Object.values(countsBySlug).reduce((sum, n) => sum + n, 0);
 
   useEffect(() => {
-    if (!selectedCourse) return;
+    const id = window.setTimeout(() => {
+      try {
+        if (sessionStorage.getItem(SESSION_KEY) === '1') {
+          setUnlocked(true);
+        }
+      } catch {
+        // ignore storage errors
+      }
+      setCheckedSession(true);
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, []);
+
+  useEffect(() => {
+    if (!unlocked || !selectedCourse) return;
     let cancelled = false;
     const id = window.setTimeout(() => {
       if (cancelled) return;
@@ -51,10 +65,36 @@ export function AdminDashboard() {
       cancelled = true;
       window.clearTimeout(id);
     };
-  }, [selectedCourse, tab]);
+  }, [unlocked, selectedCourse, tab]);
 
-  function handleAdminReply(e: FormEvent) {
+  function handleUnlock(e: FormEvent) {
     e.preventDefault();
+    if (passInput !== ADMIN_PASSCODE) {
+      setAuthError('Incorrect admin password.');
+      return;
+    }
+    setAuthError('');
+    setPassInput('');
+    setUnlocked(true);
+    try {
+      sessionStorage.setItem(SESSION_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  function handleLock() {
+    setUnlocked(false);
+    setPassInput('');
+    setAuthError('');
+    try {
+      sessionStorage.removeItem(SESSION_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  async function sendAdminReply() {
     const targetSlug = selectedCourse?.slug;
     if (!targetSlug || !selectedCourse || !isThreadReady) return;
     const text = (draftsBySlug[targetSlug] ?? '').trim();
@@ -64,7 +104,7 @@ export function AdminDashboard() {
     const result = appendCourseMessage(targetSlug, selectedCourse.name, reply);
     if (!result.ok) {
       setReplyError('Unable to save reply to browser storage. Please try again.');
-      return;
+      throw new Error('Storage write failed');
     }
     setReplyError('');
     setDraftsBySlug((prev) => ({ ...prev, [targetSlug]: '' }));
@@ -72,9 +112,105 @@ export function AdminDashboard() {
     setCountsBySlug((prev) => ({ ...prev, [targetSlug]: result.messages.length }));
   }
 
-  const filteredSubjects = subjects.filter((s) =>
-    s.name.toLowerCase().includes(query.trim().toLowerCase())
-  );
+  function handleEditAdminMessage(id: string, nextText: string) {
+    if (!selectedCourse) return;
+    const result = editCourseMessage(selectedCourse.slug, selectedCourse.name, id, nextText);
+    if (!result.ok) {
+      setReplyError('Unable to update message in browser storage.');
+      return;
+    }
+    setReplyError('');
+    setLoadedThread({ slug: selectedCourse.slug, list: result.messages });
+  }
+
+  function handleDeleteAdminMessage(id: string) {
+    if (!selectedCourse) return;
+    const result = deleteCourseMessage(selectedCourse.slug, selectedCourse.name, id);
+    if (!result.ok) {
+      setReplyError('Unable to delete message from browser storage.');
+      return;
+    }
+    setReplyError('');
+    setLoadedThread({ slug: selectedCourse.slug, list: result.messages });
+    setCountsBySlug((prev) => ({ ...prev, [selectedCourse.slug]: result.messages.length }));
+  }
+
+  if (!checkedSession) {
+    return (
+      <div className="portal-dashboard">
+        <p className="portal-note">Checking admin session…</p>
+      </div>
+    );
+  }
+
+  if (!unlocked) {
+    return (
+      <div className="portal-shell">
+        <div className="portal-info">
+          <span className="shery-bracket-tag">
+            <span className="cb tl" aria-hidden="true" />
+            <span className="cb tr" aria-hidden="true" />
+            <span className="cb bl" aria-hidden="true" />
+            <span className="cb br" aria-hidden="true" />
+            ADMIN PORTAL
+          </span>
+          <h1>
+            Swapnil Sir <span className="italic-accent">control</span> desk.
+          </h1>
+          <p>
+            Enter the admin password to view course summary, check lectures, and reply to student messages.
+          </p>
+        </div>
+
+        <form onSubmit={handleUnlock} noValidate autoComplete="off" className="w-full space-y-4">
+          <style>{`
+            #admin-pass-input:focus,
+            #admin-pass-input:focus-visible {
+              outline: none !important;
+              box-shadow: none !important;
+            }
+          `}</style>
+          <div>
+            <label htmlFor="admin-pass-input" className="mb-1.5 block pl-3 text-xs font-semibold text-muted-foreground">
+              Admin password
+            </label>
+            <div className="flex w-full items-center gap-2 rounded-full border border-[var(--color-rule-2)] bg-[var(--color-surface-card)] px-3 py-1.5 transition-[border-color,box-shadow] focus-within:border-[var(--color-accent)] focus-within:shadow-[0_0_0_3px_var(--color-accent-soft)]">
+              <Lock className="h-4 w-4 shrink-0 text-foreground/75" aria-hidden="true" />
+              <input
+                id="admin-pass-input"
+                type={showPass ? 'text' : 'password'}
+                name="mws-admin-pass"
+                autoComplete="new-password"
+                placeholder="Enter admin password"
+                value={passInput}
+                onChange={(e) => setPassInput(e.target.value)}
+                className="h-9 w-0 flex-grow bg-transparent text-sm text-foreground placeholder:text-foreground/50"
+                required
+              />
+              <button
+                type="button"
+                aria-label={showPass ? 'Hide password' : 'Show password'}
+                onClick={() => setShowPass(!showPass)}
+                className="rounded-full p-1.5 text-foreground/75 transition-colors hover:text-foreground"
+              >
+                {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+          </div>
+
+          {authError ? (
+            <p className="portal-error" role="alert">
+              {authError}
+            </p>
+          ) : null}
+
+          <button type="submit" className="button button-red w-full justify-center">
+            <span>Open Admin Dashboard</span>
+          </button>
+        </form>
+      </div>
+    );
+  }
 
   return (
     <div className="adm-shell">
@@ -88,35 +224,21 @@ export function AdminDashboard() {
         <button type="button" className={tab === 'messages' ? 'is-active' : ''} onClick={() => setTab('messages')} aria-label="Course Messenger">
           <MessageSquare size={18} />
         </button>
-        <button type="button" onClick={() => setTab('overview')} aria-label="Analytics">
-          <BarChart3 size={18} />
+        <button type="button" onClick={handleLock} aria-label="Lock admin dashboard" title="Sign out">
+          <LogOut size={18} />
         </button>
-        <button type="button" className={tab === 'students' ? 'is-active' : ''} onClick={() => setTab('students')} aria-label="Students">
-          <Users size={18} />
-        </button>
-        <Link href="/courses" className="adm-rail-link" aria-label="Public site">
-          <Settings size={18} />
-        </Link>
       </aside>
 
       <div className="adm-main">
         <header className="adm-topbar">
           <div>
-            <h1>Dashboard</h1>
-            <span className="adm-preview-badge">Frontend UI Preview</span>
+            <h1>Admin Dashboard</h1>
+            <span className="adm-preview-badge">Swapnil Boruah</span>
           </div>
           <div className="adm-top-actions">
-            <label className="adm-search">
-              <Search size={15} aria-hidden="true" />
-              <input
-                type="search"
-                placeholder="Search courses..."
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            </label>
-            <button type="button" className="adm-bell" onClick={() => setTab('messages')} aria-label="Open course messages">
-              <Bell size={16} />
+            <button type="button" className="button button-outline" onClick={handleLock}>
+              <LogOut size={15} aria-hidden="true" />
+              <span>Sign out</span>
             </button>
             <Image src="/images/swapnil-portrait.jpeg" alt="Swapnil Boruah" width={36} height={36} className="adm-avatar" />
           </div>
@@ -126,53 +248,30 @@ export function AdminDashboard() {
           <>
             <div className="adm-top-grid">
               <div className="adm-card">
-                <span className="adm-card-label">Enrollments</span>
+                <span className="adm-card-label">Active Course</span>
                 <div className="adm-kpi-inline num">
-                  <strong>84</strong>
-                  <span>/ ADRE Maths Course</span>
+                  <strong>₹{subjects[0]?.price ?? 499}</strong>
+                  <span>/ {subjects[0]?.students ?? 84} enrolled</span>
                 </div>
-                <div className="adm-bars" aria-hidden="true">
-                  {barData.map((b) => (
-                    <div key={b.month} className="adm-bar-col">
-                      <div className={`adm-bar${b.active ? ' is-accent' : ''}`} style={{ height: `${b.h}%` }} />
-                      <span>{b.month}</span>
-                    </div>
-                  ))}
-                </div>
+                <p className="adm-empty-copy">{subjects[0]?.name}</p>
               </div>
 
-              <div className="adm-card adm-dot-card">
-                <div>
-                  <span className="adm-card-label">Course Completion</span>
-                  <div className="adm-dot-kpi num">
-                    <strong>73%</strong>
-                    <span>Sample UI metric</span>
-                  </div>
+              <div className="adm-card">
+                <span className="adm-card-label">Total Lectures</span>
+                <div className="adm-kpi-inline num">
+                  <strong>{adreLessons.length}</strong>
+                  <span>ADRE Basic Maths</span>
                 </div>
-                <div className="adm-dots" aria-hidden="true">
-                  {dots.map((isRed, idx) => (
-                    <span key={idx} className={`adm-dot${isRed ? ' is-accent' : ''}`} />
-                  ))}
-                </div>
+                <p className="adm-empty-copy">Recorded &amp; Live curriculum ready</p>
               </div>
 
-              <div className="adm-kpi-stack">
-                <Link href="/courses/adre" className="adm-pill-card is-dark">
-                  <div>
-                    <span className="adm-card-label">Active Lectures</span>
-                    <strong className="num">52</strong>
-                    <small>ADRE Basic Maths</small>
-                  </div>
-                  <span className="adm-circle-btn" aria-hidden="true"><ArrowUpRight size={16} /></span>
-                </Link>
-                <Link href="/courses" className="adm-pill-card is-light">
-                  <div>
-                    <span className="adm-card-label">Published Courses</span>
-                    <strong className="num">{subjects.length}</strong>
-                    <small>₹499 INR</small>
-                  </div>
-                  <span className="adm-circle-btn" aria-hidden="true"><ArrowUpRight size={16} /></span>
-                </Link>
+              <div className="adm-card">
+                <span className="adm-card-label">Course Messages</span>
+                <div className="adm-kpi-inline num">
+                  <strong>{totalMessages}</strong>
+                  <span>across {subjects.length} course</span>
+                </div>
+                <p className="adm-empty-copy">Student doubts &amp; replies</p>
               </div>
             </div>
 
@@ -180,42 +279,25 @@ export function AdminDashboard() {
               <div className="adm-alert-card">
                 <div>
                   <strong>Course Messenger</strong>
-                  <p>View student doubts by course and reply directly from the Messages tab.</p>
+                  <p>Read student doubts by course and reply directly.</p>
                 </div>
                 <button type="button" onClick={() => setTab('messages')} className="adm-alert-btn">
-                  <span>Open Messenger</span>
+                  <span>Open Messages</span>
                   <ArrowUpRight size={15} />
                 </button>
               </div>
 
               <div className="adm-col">
-                <h2>Courses</h2>
-                {filteredSubjects.map((s) => (
-                  <Link key={s.slug} href={`/courses/${s.slug}`} className="adm-item-card">
-                    <span className="adm-tag is-dark">{s.isLive ? 'Live' : 'Active'}</span>
-                    <strong>{s.name}</strong>
-                    <p>{s.detail}</p>
-                    <small className="num">₹{s.price} · {s.views} views</small>
-                  </Link>
-                ))}
-              </div>
-
-              <div className="adm-col">
-                <h2>Curriculum</h2>
-                <Link href="/learn/adre" className="adm-item-card is-accent-dark">
-                  <span className="adm-tag is-light">52 Classes</span>
-                  <strong>ADRE Basic Mathematics Class</strong>
-                  <p>Classes 1–52 including Number System, Algebra, Geometry &amp; PYQ Solving.</p>
-                  <small>Open player preview</small>
-                </Link>
-              </div>
-
-              <div className="adm-col">
                 <h2>Quick Links</h2>
-                <Link href="/login" className="adm-item-card">
-                  <span className="adm-tag is-red">Portal</span>
-                  <strong>Student Login UI</strong>
-                  <p>Preview student workspace &amp; course access.</p>
+                <Link href="/courses/adre" className="adm-item-card">
+                  <span className="adm-tag is-dark">Public</span>
+                  <strong>ADRE Maths Course Page</strong>
+                  <p>View public pricing, syllabus &amp; Razorpay checkout.</p>
+                </Link>
+                <Link href="/learn/adre" className="adm-item-card">
+                  <span className="adm-tag is-red">Player</span>
+                  <strong>Course Player Preview</strong>
+                  <p>Check 52 lectures, notes, quiz &amp; student messenger.</p>
                 </Link>
               </div>
             </div>
@@ -224,12 +306,12 @@ export function AdminDashboard() {
 
         {tab === 'courses' ? (
           <div className="adm-list-grid">
-            {filteredSubjects.map((s) => (
+            {subjects.map((s) => (
               <Link key={s.slug} href={`/courses/${s.slug}`} className="adm-item-card">
                 <span className="adm-tag is-red">{s.tag}</span>
                 <strong>{s.name}</strong>
                 <p>{s.detail}</p>
-                <small className="num">₹{s.price} (was ₹{s.originalPrice})</small>
+                <small className="num">₹{s.price} (was ₹{s.originalPrice}) · {adreLessons.length} lectures</small>
               </Link>
             ))}
           </div>
@@ -258,50 +340,26 @@ export function AdminDashboard() {
               ))}
             </div>
 
-            <div className="adm-card">
-              <div className="msg-head">
-                <h2>{selectedCourse?.name} — Student Messages</h2>
-                <span>Replies sync to Student Course Messenger</span>
-              </div>
-              <div className="chat-log">
-                {!isThreadReady ? (
-                  <p className="adm-empty-copy">Loading messages...</p>
-                ) : (
-                  visibleMessages.map((m) => (
-                    <div key={m.id} className={`chat-bubble ${m.sender === 'admin' ? 'user' : 'assistant'}`}>
-                      <small className="chat-meta">{m.senderName} · {m.sentAt}</small>
-                      <div>{m.text}</div>
-                    </div>
-                  ))
-                )}
-              </div>
-              {replyError ? <p className="portal-error" role="alert">{replyError}</p> : null}
-              <form className="chat-form" onSubmit={handleAdminReply}>
-                <input
-                  type="text"
-                  placeholder={`Reply as Swapnil Boruah in ${selectedCourse?.name}...`}
-                  value={replyText}
-                  onChange={(e) => {
-                    if (!selectedCourse) return;
-                    const val = e.target.value;
-                    setDraftsBySlug((prev) => ({ ...prev, [selectedCourse.slug]: val }));
-                  }}
-                  disabled={!isThreadReady}
-                />
-                <button type="submit" className="button button-red" aria-label="Send reply" disabled={!isThreadReady}>
-                  <Send size={15} />
-                </button>
-              </form>
-            </div>
-          </div>
-        ) : null}
-
-        {tab === 'students' ? (
-          <div className="adm-card">
-            <span className="adm-card-label">Students Overview (UI Preview)</span>
-            <p className="adm-empty-copy">
-              Live student roster, enrollment statuses, and progress tracking will populate here once connected to Supabase Postgres.
-            </p>
+            <CourseChatPanel
+              title={`${selectedCourse?.name ?? 'Course'} — Student Messages`}
+              subtitle="Replies sync to Student Course Messenger"
+              messages={visibleMessages}
+              viewerRole="admin"
+              inputValue={replyText}
+              onInputChange={(val) => {
+                if (!selectedCourse) return;
+                setDraftsBySlug((prev) => ({ ...prev, [selectedCourse.slug]: val }));
+              }}
+              onSend={sendAdminReply}
+              onEditMessage={handleEditAdminMessage}
+              onDeleteMessage={handleDeleteAdminMessage}
+              placeholder={`Reply as Swapnil Boruah in ${selectedCourse?.name ?? 'course'}...`}
+              sendLabel="Reply"
+              disabled={!isThreadReady}
+              loading={!isThreadReady}
+              error={replyError}
+              heightClassName="h-[520px]"
+            />
           </div>
         ) : null}
       </div>

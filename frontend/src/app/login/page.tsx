@@ -10,12 +10,20 @@ export const metadata: Metadata = buildPageMetadata({
   noIndex: true
 });
 
-export default function LoginPage() {
+export default async function LoginPage({
+  searchParams
+}: {
+  searchParams: Promise<{ returnTo?: string | string[] }>;
+}) {
+  const resolved = await searchParams;
+  const rawReturnTo = resolved.returnTo;
+  const returnTo = Array.isArray(rawReturnTo) ? rawReturnTo[0] : rawReturnTo;
+
   return (
     <Motion>
       <main id="main" className="portal-page">
         <div className="container">
-          <LoginPortal />
+          <LoginPortal returnTo={returnTo} />
         </div>
       </main>
     </Motion>
