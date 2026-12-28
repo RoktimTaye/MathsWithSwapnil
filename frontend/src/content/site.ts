@@ -45,34 +45,7 @@ export type Subject = {
   modules: readonly string[];
 };
 
-export const subjects: readonly Subject[] = [
-  {
-    slug: 'adre',
-    number: '01',
-    name: 'ADRE Maths Course',
-    category: 'Maths',
-    tag: 'Exam track',
-    format: 'Live & Recorded',
-    isLive: true,
-    price: 499,
-    originalPrice: 699,
-    students: 84,
-    views: 410,
-    order: 4,
-    image: '/images/course-adre-real.jpg',
-    alt: 'Students seated in a classroom watching a live presentation',
-    detail: 'Build speed and confidence for Assam Direct Recruitment.',
-    focus: 'Structured lessons, live classes, and exam-oriented practice.',
-    overview: 'Designed specifically around Assam Direct Recruitment maths topics. Every chapter starts from the core concept before building speed through timed practice sets and exam-style mock tests.',
-    modules: [
-      'Number System & Classification of Numbers',
-      'Percentage, Ratio & Proportion Logic',
-      'Profit, Loss, Simple & Compound Interest',
-      'Time, Work, Speed & Distance Patterns',
-      'Data Interpretation & Mock Test Practice'
-    ]
-  }
-];
+export const subjects: readonly Subject[] = [];
 
 export function getSubjectBySlug(slug: string): Subject | undefined {
   return subjects.find((s) => s.slug === slug);

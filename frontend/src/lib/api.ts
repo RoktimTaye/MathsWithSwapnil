@@ -13,6 +13,7 @@ export type BackendCourse = {
   title: string;
   priceInr: number;
   originalPriceInr: number | null;
+  validityDays?: number;
   enrolled?: boolean;
 };
 
@@ -20,6 +21,7 @@ export type RazorpayOrderResponse = {
   orderId: string;
   amount: number;
   currency: string;
+  validityDays?: number;
   keyId: string;
 };
 

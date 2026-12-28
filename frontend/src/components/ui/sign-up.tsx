@@ -257,6 +257,8 @@ GlassButton.displayName = "GlassButton";
 export interface AuthComponentProps {
   onLogin: (payload: { email: string; password: string }) => Promise<void>;
   onRegister: (payload: { fullName: string; email: string; password: string }) => Promise<void>;
+  onGoogleAuth?: () => void;
+  onForgotPassword?: (email: string) => Promise<void>;
   className?: string;
 }
 
@@ -266,7 +268,7 @@ const loadingMessages = [
   "Almost there...",
 ];
 
-export const AuthComponent = ({ onLogin, onRegister, className }: AuthComponentProps) => {
+export const AuthComponent = ({ onLogin, onRegister, onGoogleAuth, onForgotPassword, className }: AuthComponentProps) => {
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -275,6 +277,8 @@ export const AuthComponent = ({ onLogin, onRegister, className }: AuthComponentP
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [inlineError, setInlineError] = useState("");
+  const [oauthNotice, setOauthNotice] = useState("");
+  const [forgotNotice, setForgotNotice] = useState("");
   const [modalStatus, setModalStatus] = useState<"closed" | "loading" | "error" | "success">("closed");
   const [modalErrorMessage, setModalErrorMessage] = useState("");
 
@@ -350,8 +354,37 @@ export const AuthComponent = ({ onLogin, onRegister, className }: AuthComponentP
     setPassword("");
     setConfirmPassword("");
     setInlineError("");
+    setOauthNotice("");
+    setForgotNotice("");
     setModalStatus("closed");
     setModalErrorMessage("");
+  };
+
+  const handleForgotClick = async () => {
+    if (modalStatus !== "closed") return;
+    setInlineError("");
+    if (onForgotPassword) {
+      if (!isEmailValid) {
+        setInlineError("Enter your email address first to reset your password.");
+        return;
+      }
+      await onForgotPassword(trimmedEmail);
+      return;
+    }
+    setForgotNotice(
+      isEmailValid
+        ? `Password reset for ${trimmedEmail} will be enabled once connected to the backend.`
+        : "Password reset will be enabled once connected to the backend."
+    );
+  };
+
+  const handleGoogleClick = () => {
+    if (modalStatus !== "closed") return;
+    if (onGoogleAuth) {
+      onGoogleAuth();
+      return;
+    }
+    setOauthNotice("Google sign-in will be enabled once OAuth is connected to the backend.");
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -427,11 +460,11 @@ export const AuthComponent = ({ onLogin, onRegister, className }: AuthComponentP
           transition: background-color 5000s ease-in-out 0s !important;
         }
         .glass-button-wrap { --anim-time: 200ms; --anim-ease: cubic-bezier(0.25, 1, 0.5, 1); position: relative; z-index: 2; }
-        .glass-button { -webkit-tap-highlight-color: transparent; transition: background-color var(--anim-time) var(--anim-ease), transform var(--anim-time) var(--anim-ease); background: var(--color-accent); border: 1px solid var(--color-accent); }
-        .glass-button:hover { background: var(--color-accent-deep); border-color: var(--color-accent-deep); transform: scale(0.985); }
+        .glass-button { -webkit-tap-highlight-color: transparent; transition: background-color var(--anim-time) var(--anim-ease), transform var(--anim-time) var(--anim-ease); background: var(--color-accent); border: 1px solid var(--color-accent); border-radius: 0.5rem; }
+        .glass-button:hover { background: var(--color-accent-deep); border-color: var(--color-accent-deep); }
         .glass-button-text { color: var(--color-accent-ink); }
-        .glass-input-wrap { position: relative; z-index: 2; border-radius: 9999px; }
-        .glass-input { display: flex; position: relative; width: 100%; align-items: center; gap: 0.5rem; border-radius: 9999px; padding: 0.3rem; backdrop-filter: blur(6px); transition: border-color 300ms ease, box-shadow 300ms ease; background: var(--color-surface-card); border: 1px solid var(--color-rule-2); }
+        .glass-input-wrap { position: relative; z-index: 2; border-radius: 0.5rem; }
+        .glass-input { display: flex; position: relative; width: 100%; align-items: center; gap: 0.5rem; border-radius: 0.5rem; padding: 0.15rem 0.45rem; transition: border-color 200ms ease, box-shadow 200ms ease; background: var(--color-surface-card); border: 1px solid var(--color-rule-2); }
         .glass-input-wrap:focus-within .glass-input { border-color: var(--color-accent); box-shadow: 0 0 0 3px var(--color-accent-soft); }
       `}</style>
 
@@ -505,42 +538,57 @@ export const AuthComponent = ({ onLogin, onRegister, className }: AuthComponentP
         className="mws-glass-auth relative flex w-full flex-col justify-center"
         inert={modalStatus !== "closed"}
       >
-        <div className="mb-6 w-full">
-          <div className="portal-tabs" role="tablist" aria-label="Account mode">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "signin"}
-              disabled={modalStatus !== "closed"}
-              className={mode === "signin" ? "is-active" : ""}
-              onClick={() => switchMode("signin")}
-            >
-              Sign in
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "signup"}
-              disabled={modalStatus !== "closed"}
-              className={mode === "signup" ? "is-active" : ""}
-              onClick={() => switchMode("signup")}
-            >
-              Create account
-            </button>
-          </div>
-        </div>
-
         <fieldset disabled={modalStatus !== "closed"} className="w-full space-y-5">
-          <BlurFade delay={0.03}>
-            <p className="font-[var(--font-italic)] italic text-3xl tracking-tight text-foreground sm:text-4xl">
-              {mode === "signin" ? "Welcome back" : "Create your account"}
-            </p>
-            <p className="mt-1 text-sm text-muted-foreground">
+          <BlurFade delay={0.03} className="text-center">
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+              {mode === "signin" ? "Log in to Maths With Swapnil" : "Create your account"}
+            </h1>
+            <p className="mt-1.5 text-sm text-muted-foreground">
               {mode === "signin"
-                ? "Sign in with your email and password."
-                : "Fill in your details to get started."}
+                ? "Connect to your student workspace with:"
+                : "Get started with your student account:"}
             </p>
           </BlurFade>
+
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={handleGoogleClick}
+              disabled={modalStatus !== "closed"}
+              className="flex h-11 w-full cursor-pointer items-center justify-center gap-2.5 rounded-lg border border-[var(--color-rule-2)] bg-[var(--color-surface-card)] px-4 text-sm font-medium text-foreground transition-colors hover:border-[var(--color-ink)]/30 hover:bg-[var(--color-paper-2)]"
+            >
+              <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  fill="#4285F4"
+                  d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"
+                />
+                <path
+                  fill="#34A853"
+                  d="M12 24c3.3 0 6.08-1.09 8.1-2.96l-3.88-3.05c-1.1.74-2.51 1.18-4.22 1.18-3.25 0-6-2.19-6.98-5.14H1.01v3.14C3.05 21.22 7.21 24 12 24z"
+                />
+                <path
+                  fill="#FBBC05"
+                  d="M5.02 14.03A7.2 7.2 0 0 1 4.64 12c0-.7.13-1.39.38-2.03V6.83H1.01A11.98 11.98 0 0 0 0 12c0 1.94.46 3.77 1.01 5.17l4.01-3.14z"
+                />
+                <path
+                  fill="#EA4335"
+                  d="M12 4.75c1.8 0 3.41.62 4.68 1.84l3.51-3.51C18.07 1.19 15.3 0 12 0 7.21 0 3.05 2.78 1.01 6.83l4.01 3.14c.98-2.95 3.73-5.22 6.98-5.22z"
+                />
+              </svg>
+              <span>Continue with Google</span>
+            </button>
+            {oauthNotice ? (
+              <p className="text-center text-xs text-muted-foreground" role="status">
+                {oauthNotice}
+              </p>
+            ) : null}
+          </div>
+
+          <div className="relative flex items-center py-1">
+            <div className="flex-grow border-t border-[var(--color-rule)]" />
+            <span className="mx-3 shrink-0 text-xs text-muted-foreground">Or continue with</span>
+            <div className="flex-grow border-t border-[var(--color-rule)]" />
+          </div>
 
           <form onSubmit={handleSubmit} noValidate autoComplete="off" className="w-full space-y-4">
             {mode === "signup" && (
@@ -600,12 +648,24 @@ export const AuthComponent = ({ onLogin, onRegister, className }: AuthComponentP
             </div>
 
             <div>
-              <label
-                htmlFor={passwordId}
-                className="mb-1.5 block pl-3 text-xs font-semibold text-muted-foreground"
-              >
-                Password
-              </label>
+              <div className="mb-1.5 flex items-center justify-between gap-2 px-1">
+                <label
+                  htmlFor={passwordId}
+                  className="block text-xs font-semibold text-muted-foreground"
+                >
+                  Password
+                </label>
+                {mode === "signin" ? (
+                  <button
+                    type="button"
+                    disabled={modalStatus !== "closed"}
+                    onClick={handleForgotClick}
+                    className="cursor-pointer text-xs font-medium text-muted-foreground underline underline-offset-4 transition-colors hover:text-[var(--color-accent)]"
+                  >
+                    Forgot password?
+                  </button>
+                ) : null}
+              </div>
               <div className="glass-input-wrap w-full">
                 <div className="glass-input">
                   <div className="flex w-9 flex-shrink-0 items-center justify-center pl-1">
@@ -632,6 +692,11 @@ export const AuthComponent = ({ onLogin, onRegister, className }: AuthComponentP
                   </button>
                 </div>
               </div>
+              {forgotNotice && mode === "signin" ? (
+                <p className="mt-1.5 pl-1 text-xs text-muted-foreground" role="status">
+                  {forgotNotice}
+                </p>
+              ) : null}
             </div>
 
             {mode === "signup" && (
@@ -677,17 +742,45 @@ export const AuthComponent = ({ onLogin, onRegister, className }: AuthComponentP
               </p>
             ) : null}
 
-            <div className="pt-2">
+            <div className="pt-1">
               <GlassButton
                 type="submit"
-                className="w-full"
-                contentClassName="flex w-full items-center justify-center gap-2 font-semibold"
+                className="w-full rounded-lg"
+                contentClassName="flex w-full items-center justify-center gap-2 py-2.5 text-sm font-semibold"
               >
-                <span>{mode === "signin" ? "Sign in to workspace" : "Create student account"}</span>
+                <span>{mode === "signin" ? "Log in" : "Create account"}</span>
                 <ArrowRight className="h-4 w-4" />
               </GlassButton>
             </div>
           </form>
+
+          <p className="text-center text-sm text-muted-foreground">
+            {mode === "signin" ? (
+              <>
+                New to Maths With Swapnil?{" "}
+                <button
+                  type="button"
+                  disabled={modalStatus !== "closed"}
+                  onClick={() => switchMode("signup")}
+                  className="cursor-pointer font-medium text-foreground underline underline-offset-4 hover:text-[var(--color-accent)]"
+                >
+                  Sign up for an account
+                </button>
+              </>
+            ) : (
+              <>
+                Already have an account?{" "}
+                <button
+                  type="button"
+                  disabled={modalStatus !== "closed"}
+                  onClick={() => switchMode("signin")}
+                  className="cursor-pointer font-medium text-foreground underline underline-offset-4 hover:text-[var(--color-accent)]"
+                >
+                  Log in
+                </button>
+              </>
+            )}
+          </p>
         </fieldset>
       </div>
     </div>

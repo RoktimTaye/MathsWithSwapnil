@@ -1,12 +1,10 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { CoursePlayer } from '@/components/CoursePlayer';
-import { getSubjectBySlug, subjects } from '@/content/site';
+import { getSubjectBySlug } from '@/content/site';
 import { buildPageMetadata } from '@/lib/seo';
 
-export function generateStaticParams() {
-  return subjects.map((subject) => ({ slug: subject.slug }));
-}
+export const dynamic = 'force-dynamic';
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;

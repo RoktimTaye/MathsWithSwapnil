@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { ApiError, coursesApi, paymentsApi, subscriptionApi, type SubscriptionRecord } from '@/lib/api';
+import { ApiError, authApi, coursesApi, paymentsApi, subscriptionApi, type AuthUser, type SubscriptionRecord } from '@/lib/api';
+import { saveLastReceipt, type PaymentReceiptData } from '@/lib/receipt';
 
 type RazorpaySuccessResponse = {
   razorpay_order_id: string;
@@ -19,16 +20,11 @@ type RazorpayOptions = {
   description: string;
   image?: string;
   order_id: string;
+  prefill?: { name?: string; email?: string };
   theme?: { color?: string };
   handler: (response: RazorpaySuccessResponse) => void | Promise<void>;
   modal?: { ondismiss?: () => void };
 };
-
-const RZP_LOGO_SVG =
-  "data:image/svg+xml;utf8," +
-  encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#0a0a0c"/><rect x="12" y="12" width="18" height="18" rx="4" fill="#fff"/><rect x="16" y="19.5" width="10" height="3" rx="1.5" fill="#0a0a0c"/><rect x="12" y="34" width="18" height="18" rx="4" fill="#fff"/><path d="M16 43h10M21 38v10" stroke="#0a0a0c" stroke-width="3" stroke-linecap="round"/><rect x="34" y="12" width="18" height="40" rx="4" fill="#fff"/><path d="M38 27h10M38 33h10M38 39h10" stroke="#0a0a0c" stroke-width="2.5" stroke-linecap="round"/></svg>'
-  );
 
 type RazorpayInstance = {
   open: () => void;
@@ -93,10 +89,25 @@ export function EnrollButton({
   const [notice, setNotice] = useState('');
   const [canRetry, setCanRetry] = useState(false);
   const [subscription, setSubscription] = useState<SubscriptionRecord | null>(null);
-  const [pendingVerification, setPendingVerification] = useState<RazorpaySuccessResponse | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [validityDays, setValidityDays] = useState<number | null>(null);
+  const [pendingVerification, setPendingVerification] = useState<{
+    response: RazorpaySuccessResponse;
+    validityDays?: number;
+  } | null>(null);
+  const [pendingReceipt, setPendingReceipt] = useState<PaymentReceiptData | null>(null);
 
   useEffect(() => {
     let cancelled = false;
+    authApi
+      .me()
+      .then((res) => {
+        if (!cancelled) setUser(res.user);
+      })
+      .catch(() => {
+        // Visitor is not signed in
+      });
+
     subscriptionApi
       .status()
       .then((res) => {
@@ -107,12 +118,25 @@ export function EnrollButton({
       .catch(() => {
         // Visitor is not signed in or backend is offline
       });
+
+    coursesApi
+      .getBySlug(slug)
+      .then((res) => {
+        if (cancelled) return;
+        if (typeof res.course.validityDays === 'number' && res.course.validityDays > 0) {
+          setValidityDays(res.course.validityDays);
+        }
+      })
+      .catch(() => {
+        // Backend offline — hide validity label cleanly
+      });
+
     return () => {
       cancelled = true;
     };
   }, [slug]);
 
-  async function verifyPayment(response: RazorpaySuccessResponse) {
+  async function verifyPayment(response: RazorpaySuccessResponse, orderValidityDays?: number) {
     try {
       await paymentsApi.verify({
         razorpay_order_id: response.razorpay_order_id,
@@ -120,10 +144,49 @@ export function EnrollButton({
         razorpay_signature: response.razorpay_signature
       });
       setPendingVerification(null);
-      router.push(`/learn/${slug}`);
+
+      let resolvedUser = user;
+      if (!resolvedUser) {
+        try {
+          const meRes = await authApi.me();
+          resolvedUser = meRes.user;
+          setUser(meRes.user);
+        } catch {
+          // Proceed without user identity if unavailable
+        }
+      }
+
+      const receiptData: PaymentReceiptData = {
+        orderId: response.razorpay_order_id,
+        paymentId: response.razorpay_payment_id,
+        courseSlug: slug,
+        courseName,
+        amountInr: priceInr,
+        ...(typeof orderValidityDays === 'number' && orderValidityDays > 0
+          ? { validityDays: orderValidityDays }
+          : {}),
+        ...(resolvedUser?.fullName ? { customerName: resolvedUser.fullName } : {}),
+        ...(resolvedUser?.email ? { customerEmail: resolvedUser.email } : {}),
+        paidAt: new Date().toLocaleString('en-IN', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit'
+        })
+      };
+      if (!saveLastReceipt(receiptData)) {
+        setPendingReceipt(receiptData);
+        setError('Payment verified, but browser storage is blocked or full. Free up space and click Retry.');
+        setCanRetry(true);
+        setLoading(false);
+        return;
+      }
+      setPendingReceipt(null);
+      router.push(`/receipt?course=${encodeURIComponent(slug)}`);
       router.refresh();
     } catch (verifyErr) {
-      setPendingVerification(response);
+      setPendingVerification({ response, validityDays: orderValidityDays });
       setError(
         verifyErr instanceof ApiError
           ? verifyErr.message
@@ -140,19 +203,47 @@ export function EnrollButton({
     setCanRetry(false);
     setLoading(true);
 
+    if (pendingReceipt) {
+      if (saveLastReceipt(pendingReceipt)) {
+        setPendingReceipt(null);
+        router.push(`/receipt?course=${encodeURIComponent(slug)}`);
+        router.refresh();
+      } else {
+        setError('Payment verified, but browser storage is still blocked or full. Please allow storage and retry.');
+        setCanRetry(true);
+        setLoading(false);
+      }
+      return;
+    }
+
     if (pendingVerification) {
-      await verifyPayment(pendingVerification);
+      await verifyPayment(pendingVerification.response, pendingVerification.validityDays);
       return;
     }
 
     try {
       const { course, enrolled } = await coursesApi.getBySlug(slug);
+      const courseValidity =
+        typeof course.validityDays === 'number' && course.validityDays > 0
+          ? course.validityDays
+          : null;
+      if (courseValidity !== null) {
+        setValidityDays(courseValidity);
+      }
       if (enrolled && subscription?.active !== false) {
         router.push(`/learn/${slug}`);
         return;
       }
 
       const order = await paymentsApi.createOrder(course.id);
+      const orderValidity =
+        typeof order.validityDays === 'number' && order.validityDays > 0
+          ? order.validityDays
+          : null;
+      if (orderValidity !== null) {
+        setValidityDays(orderValidity);
+      }
+      const resolvedValidityDays = orderValidity ?? courseValidity ?? validityDays ?? undefined;
       const sdkLoaded = await loadRazorpayScript();
       if (!sdkLoaded || !window.Razorpay) {
         setError('Unable to load Razorpay Checkout. Please check your connection and try again.');
@@ -167,11 +258,15 @@ export function EnrollButton({
         currency: order.currency,
         name: 'Maths With Swapnil',
         description: courseName,
-        image: RZP_LOGO_SVG,
+        image:
+          typeof window !== 'undefined' && window.location.protocol === 'https:'
+            ? `${window.location.origin}/images/mws-mark.png`
+            : undefined,
         order_id: order.orderId,
+        prefill: user ? { name: user.fullName, email: user.email } : undefined,
         theme: { color: '#ff0000' },
         handler: async (response) => {
-          await verifyPayment(response);
+          await verifyPayment(response, resolvedValidityDays);
         },
         modal: {
           ondismiss: () => {
@@ -230,6 +325,11 @@ export function EnrollButton({
       >
         <span>{loading ? 'Opening checkout…' : idleLabel}</span>
       </button>
+      {validityDays !== null ? (
+        <span className="detail-enrolled num">
+          Valid for {validityDays} {validityDays === 1 ? 'day' : 'days'}
+        </span>
+      ) : null}
       {notice ? (
         <p className="detail-enrolled" role="status" style={{ margin: 0 }}>
           {notice}

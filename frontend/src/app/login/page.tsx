@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import { LoginPortal } from '@/components/LoginPortal';
-import { Motion } from '@/components/Motion';
 import { buildPageMetadata } from '@/lib/seo';
 
 export const metadata: Metadata = buildPageMetadata({
@@ -20,12 +19,8 @@ export default async function LoginPage({
   const returnTo = Array.isArray(rawReturnTo) ? rawReturnTo[0] : rawReturnTo;
 
   return (
-    <Motion>
-      <main id="main" className="portal-page">
-        <div className="container">
-          <LoginPortal returnTo={returnTo} />
-        </div>
-      </main>
-    </Motion>
+    <main id="main" className="min-h-dvh bg-[var(--color-paper)]">
+      <LoginPortal returnTo={returnTo} />
+    </main>
   );
 }

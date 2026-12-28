@@ -1,9 +1,14 @@
 'use client';
 
+import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { ArrowLeft } from 'lucide-react';
+import { AnimatedThemeToggler } from '@/components/ui/animated-theme-toggler';
+import { LoaderThree } from '@/components/ui/loader';
 import { AuthComponent } from '@/components/ui/sign-up';
+import { SonarGrid } from '@/components/ui/sonar-grid';
 import { subjects } from '@/content/site';
 import { authApi, coursesApi, type AuthUser } from '@/lib/api';
 
@@ -112,8 +117,8 @@ export function LoginPortal({ returnTo }: { returnTo?: string }) {
 
   if (checkingSession) {
     return (
-      <div className="portal-dashboard">
-        <p className="portal-note">Checking your session…</p>
+      <div className="flex min-h-dvh items-center justify-center px-6">
+        <LoaderThree className="h-16 w-16" />
       </div>
     );
   }
@@ -124,7 +129,18 @@ export function LoginPortal({ returnTo }: { returnTo?: string }) {
       : [];
 
     return (
-      <div className="portal-dashboard" data-motion>
+      <div className="mx-auto max-w-5xl px-6 py-10">
+        <div className="mb-8 flex items-center justify-between">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-2 text-sm font-medium text-[var(--color-muted)] hover:text-[var(--color-ink)]"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            <span>Home</span>
+          </Link>
+          <AnimatedThemeToggler />
+        </div>
+        <div className="portal-dashboard" data-motion>
         <div className="portal-dash-head">
           <div>
             <p className="portal-dash-eyebrow">
@@ -206,34 +222,57 @@ export function LoginPortal({ returnTo }: { returnTo?: string }) {
             ) : null}
           </>
         )}
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="portal-shell">
-      <div className="portal-info">
-        <span className="shery-bracket-tag">
-          <span className="cb tl" aria-hidden="true" />
-          <span className="cb tr" aria-hidden="true" />
-          <span className="cb bl" aria-hidden="true" />
-          <span className="cb br" aria-hidden="true" />
-          STUDENT PORTAL
-        </span>
-        <h1>
-          Continue your <span className="italic-accent">learning</span> journey.
-        </h1>
-        <p>
-          Access your concept lectures, topic-wise practice sets, full-length mock tests, and doubt clearing notes inside this portal.
-        </p>
-        <ul className="portal-perks">
-          <li>Live interactive class access &amp; schedules</li>
-          <li>Recorded lectures for self-paced revision</li>
-          <li>Exam-oriented ADRE &amp; Assam Govt practice sets</li>
-        </ul>
+    <div className="grid min-h-dvh w-full lg:grid-cols-[0.88fr_1.12fr]">
+      <div className="relative hidden min-h-dvh overflow-hidden border-r border-white/10 bg-[#070709] lg:block">
+        <SonarGrid
+          className="flex h-full min-h-dvh w-full items-center justify-center p-12 text-[#ff0000]"
+          spacing={22}
+          dotRadius={1.3}
+          baseOpacity={0.22}
+          pingEvery={2.8}
+          interactive={true}
+        >
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-[radial-gradient(65%_55%_at_18%_28%,rgba(255,0,0,0.22),transparent_65%),radial-gradient(65%_55%_at_82%_85%,rgba(255,106,0,0.16),transparent_65%)]"
+          />
+          <div className="relative z-10 max-w-xs text-center">
+            <Image
+              src="/images/mws-mark.png"
+              alt="Maths With Swapnil"
+              width={68}
+              height={68}
+              className="mx-auto mb-6 h-16 w-16 object-contain"
+            />
+            <p className="text-xl font-semibold tracking-tight text-white">
+              Master ADRE &amp; Competitive Maths with Swapnil.
+            </p>
+          </div>
+        </SonarGrid>
       </div>
 
-      <AuthComponent onLogin={handleLogin} onRegister={handleRegister} />
+      <div className="flex min-h-dvh flex-col bg-[var(--color-paper)] px-6 py-6 sm:px-10">
+        <div className="flex items-center justify-between">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-2 text-sm font-medium text-[var(--color-muted)] hover:text-[var(--color-ink)]"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            <span>Home</span>
+          </Link>
+          <AnimatedThemeToggler />
+        </div>
+
+        <div className="mx-auto flex w-full max-w-sm flex-1 items-center py-8">
+          <AuthComponent onLogin={handleLogin} onRegister={handleRegister} />
+        </div>
+      </div>
     </div>
   );
 }

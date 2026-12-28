@@ -78,7 +78,17 @@ export function CourseCardGrid() {
         ))}
       </div>
 
-      <div className={`shery-course-grid${sortedSubjects.length === 1 ? ' is-single' : ''}`} data-story-step>
+      {sortedSubjects.length === 0 ? (
+        <div className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface-card)] px-6 py-10 text-center">
+          <p className="text-sm font-medium text-[var(--color-ink)]">
+            No courses published yet.
+          </p>
+          <p className="mt-1 text-xs text-[var(--color-muted)]">
+            Courses added from WordPress will appear here automatically.
+          </p>
+        </div>
+      ) : (
+        <div className={`shery-course-grid${sortedSubjects.length === 1 ? ' is-single' : ''}`} data-story-step>
         {sortedSubjects.map((subject) => {
           const discount = Math.round(((subject.originalPrice - subject.price) / subject.originalPrice) * 100);
           return (
@@ -142,7 +152,8 @@ export function CourseCardGrid() {
             </Link>
           );
         })}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -3,8 +3,11 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowUpRight, BookOpen, Eye, EyeOff, Home, Lock, LogOut, Mail, MessageSquare } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, BookOpen, Eye, EyeOff, LayoutDashboard, Lock, LogOut, Mail, MessageSquare } from 'lucide-react';
+import { AnimatedThemeToggler } from '@/components/ui/animated-theme-toggler';
 import { CourseChatPanel } from '@/components/ui/CourseChatPanel';
+import { LoaderThree } from '@/components/ui/loader';
+import { Sidebar, SidebarBody, SidebarButton, SidebarLink } from '@/components/ui/sidebar';
 import { adreLessons } from '@/content/adre-lessons';
 import { subjects } from '@/content/site';
 import { ApiError, authApi, type AuthUser } from '@/lib/api';
@@ -23,6 +26,7 @@ export function AdminDashboard() {
   const unlocked = adminUser?.role === 'admin';
 
   const [tab, setTab] = useState<AdminTab>('overview');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [selectedSlug, setSelectedSlug] = useState(subjects[0]?.slug ?? 'adre');
   const [loadedThread, setLoadedThread] = useState<{ slug: string; list: CourseMessage[] } | null>(null);
   const [countsBySlug, setCountsBySlug] = useState<Record<string, number>>({});
@@ -180,16 +184,26 @@ export function AdminDashboard() {
 
   if (!checkedSession) {
     return (
-      <div className="portal-dashboard">
-        <p className="portal-note">Checking admin session…</p>
+      <div className="flex min-h-dvh items-center justify-center">
+        <LoaderThree className="h-16 w-16" />
       </div>
     );
   }
 
   if (!unlocked) {
     return (
-      <div className="portal-shell">
-        <div className="portal-info">
+      <div className="mx-auto max-w-md py-10">
+        <div className="mb-8 flex items-center justify-between">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-2 text-sm font-medium text-[var(--color-muted)] hover:text-[var(--color-ink)]"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            <span>Back to site</span>
+          </Link>
+          <AnimatedThemeToggler />
+        </div>
+        <div className="mb-6">
           <span className="shery-bracket-tag">
             <span className="cb tl" aria-hidden="true" />
             <span className="cb tr" aria-hidden="true" />
@@ -197,11 +211,11 @@ export function AdminDashboard() {
             <span className="cb br" aria-hidden="true" />
             ADMIN PORTAL
           </span>
-          <h1>
+          <h1 className="mt-4 text-3xl font-semibold tracking-tight text-[var(--color-ink)]">
             Swapnil Sir <span className="italic-accent">control</span> desk.
           </h1>
-          <p>
-            Enter the admin password to view course summary, check lectures, and reply to student messages.
+          <p className="mt-2 text-sm text-[var(--color-muted)]">
+            Sign in with your admin account to manage courses and reply to student messages.
           </p>
         </div>
 
@@ -278,29 +292,87 @@ export function AdminDashboard() {
   }
 
   return (
-    <div className="adm-shell">
-      <aside className="adm-rail" aria-label="Admin sections">
-        <button type="button" className={tab === 'overview' ? 'is-active' : ''} onClick={() => setTab('overview')} aria-label="Overview">
-          <Home size={18} />
-        </button>
-        <button type="button" className={tab === 'courses' ? 'is-active' : ''} onClick={() => setTab('courses')} aria-label="Courses">
-          <BookOpen size={18} />
-        </button>
-        <button type="button" className={tab === 'messages' ? 'is-active' : ''} onClick={() => setTab('messages')} aria-label="Course Messenger">
-          <MessageSquare size={18} />
-        </button>
-        <button type="button" onClick={handleLock} aria-label="Lock admin dashboard" title="Sign out">
-          <LogOut size={18} />
-        </button>
-      </aside>
+    <div className="flex min-h-dvh w-full flex-col bg-[var(--color-paper)] md:flex-row">
+      <Sidebar open={sidebarOpen} setOpen={setSidebarOpen}>
+        <SidebarBody className="justify-between gap-8 md:min-h-dvh">
+            <div className="flex flex-1 flex-col overflow-x-hidden overflow-y-auto">
+              <div className="flex items-center gap-2.5 px-2 py-1">
+                <Image
+                  src="/images/mws-mark.png"
+                  alt="Maths With Swapnil"
+                  width={26}
+                  height={26}
+                  className="adm-mark-invert h-6 w-6 shrink-0 object-contain"
+                />
+                {sidebarOpen ? (
+                  <span className="truncate text-sm font-semibold whitespace-nowrap text-[var(--color-ink)]">
+                    Maths With Swapnil
+                  </span>
+                ) : null}
+              </div>
 
-      <div className="adm-main">
+              <div className="mt-7 flex flex-col gap-1.5">
+                <SidebarButton
+                  label="Overview"
+                  active={tab === 'overview'}
+                  icon={<LayoutDashboard className="h-5 w-5" />}
+                  onClick={() => setTab('overview')}
+                />
+                <SidebarButton
+                  label="Courses"
+                  active={tab === 'courses'}
+                  icon={<BookOpen className="h-5 w-5" />}
+                  onClick={() => setTab('courses')}
+                />
+                <SidebarButton
+                  label="Messenger"
+                  active={tab === 'messages'}
+                  icon={<MessageSquare className="h-5 w-5" />}
+                  onClick={() => setTab('messages')}
+                />
+                <SidebarLink
+                  link={{
+                    label: 'Public site',
+                    href: '/',
+                    icon: <ArrowLeft className="h-5 w-5" />
+                  }}
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5 border-t border-[var(--color-rule)] pt-4">
+              <div className="flex items-center gap-2.5 px-2 py-1">
+                <Image
+                  src="/images/swapnil-hero.png"
+                  alt={adminUser?.fullName || 'Swapnil Boruah'}
+                  width={28}
+                  height={28}
+                  className="h-7 w-7 shrink-0 rounded-full object-cover"
+                />
+                {sidebarOpen ? (
+                  <span className="truncate text-xs font-medium text-[var(--color-ink)]">
+                    {adminUser?.fullName || 'Swapnil Boruah'}
+                  </span>
+                ) : null}
+              </div>
+              <SidebarButton
+                label="Sign out"
+                icon={<LogOut className="h-5 w-5" />}
+                onClick={handleLock}
+              />
+            </div>
+          </SidebarBody>
+        </Sidebar>
+      <div className="adm-main flex-1 min-w-0 px-5 py-6 sm:px-8 sm:py-8">
         <header className="adm-topbar">
           <div>
             <h1>Admin Dashboard</h1>
-            <span className="adm-preview-badge">Swapnil Boruah</span>
+            <span className="text-sm font-medium text-[var(--color-muted)]">
+              {adminUser?.fullName || 'Swapnil Boruah'}
+            </span>
           </div>
           <div className="adm-top-actions">
+            <AnimatedThemeToggler />
             <button type="button" className="button button-outline" onClick={handleLock}>
               <LogOut size={15} aria-hidden="true" />
               <span>Sign out</span>
@@ -315,17 +387,17 @@ export function AdminDashboard() {
               <div className="adm-card">
                 <span className="adm-card-label">Active Course</span>
                 <div className="adm-kpi-inline num">
-                  <strong>₹{subjects[0]?.price ?? 499}</strong>
-                  <span>/ {subjects[0]?.students ?? 84} enrolled</span>
+                  <strong>{subjects[0] ? `₹${subjects[0].price}` : '—'}</strong>
+                  <span>{subjects[0] ? `/ ${subjects[0].students ?? 0} enrolled` : 'No active courses'}</span>
                 </div>
-                <p className="adm-empty-copy">{subjects[0]?.name}</p>
+                <p className="adm-empty-copy">{subjects[0]?.name ?? 'Seed courses from WordPress'}</p>
               </div>
 
               <div className="adm-card">
                 <span className="adm-card-label">Total Lectures</span>
                 <div className="adm-kpi-inline num">
-                  <strong>{adreLessons.length}</strong>
-                  <span>ADRE Basic Maths</span>
+                  <strong>{subjects.length > 0 ? adreLessons.length : 0}</strong>
+                  <span>{subjects[0]?.name ?? 'WordPress sync'}</span>
                 </div>
                 <p className="adm-empty-copy">Recorded &amp; Live curriculum ready</p>
               </div>
@@ -383,48 +455,67 @@ export function AdminDashboard() {
         ) : null}
 
         {tab === 'messages' ? (
-          <div className="adm-msg-grid">
-            <div className="adm-msg-channels">
-              <span className="adm-card-label">Course Channels</span>
-              {subjects.map((s) => (
-                <button
-                  key={s.slug}
-                  type="button"
-                  className={`adm-channel-btn${selectedSlug === s.slug ? ' is-active' : ''}`}
-                  onClick={() => {
-                    if (s.slug !== selectedSlug) {
-                      setLoadedThread(null);
-                      setReplyError('');
-                      setSelectedSlug(s.slug);
-                    }
-                  }}
-                >
-                  <strong>{s.name}</strong>
-                  <span>{countsBySlug[s.slug] ?? 0} messages</span>
-                </button>
-              ))}
-            </div>
+          <div className="grid min-h-[540px] overflow-hidden rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface-card)] lg:grid-cols-[260px_minmax(0,1fr)]">
+            <aside className="flex flex-col border-b border-[var(--color-rule)] bg-[var(--color-paper-2)] lg:border-r lg:border-b-0">
+              <div className="border-b border-[var(--color-rule)] px-4 py-3 text-xs font-semibold text-[var(--color-muted)]">
+                Course Channels
+              </div>
+              <div className="divide-y divide-[var(--color-rule)]">
+                {subjects.map((s) => {
+                  const count = countsBySlug[s.slug] ?? 0;
+                  const active = selectedSlug === s.slug;
+                  return (
+                    <button
+                      key={s.slug}
+                      type="button"
+                      onClick={() => {
+                        if (s.slug !== selectedSlug) {
+                          setLoadedThread(null);
+                          setReplyError('');
+                          setSelectedSlug(s.slug);
+                        }
+                      }}
+                      className={`flex w-full cursor-pointer items-center justify-between px-4 py-3 text-left text-sm transition-colors ${
+                        active
+                          ? 'border-l-2 border-l-[#ff0000] bg-[var(--color-surface-card)] font-semibold text-[var(--color-ink)]'
+                          : 'text-[var(--color-muted)] hover:bg-[var(--color-surface-card)] hover:text-[var(--color-ink)]'
+                      }`}
+                    >
+                      <span className="truncate">{s.name}</span>
+                      <span className="ml-2 shrink-0 text-xs tabular-nums text-[var(--color-muted)]">
+                        {count} {count === 1 ? 'msg' : 'msgs'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </aside>
 
-            <CourseChatPanel
-              title={`${selectedCourse?.name ?? 'Course'} — Student Messages`}
-              subtitle="Replies sync to Student Course Messenger"
-              messages={visibleMessages}
-              viewerRole="admin"
-              inputValue={replyText}
-              onInputChange={(val) => {
-                if (!selectedCourse) return;
-                setDraftsBySlug((prev) => ({ ...prev, [selectedCourse.slug]: val }));
-              }}
-              onSend={sendAdminReply}
-              onEditMessage={handleEditAdminMessage}
-              onDeleteMessage={handleDeleteAdminMessage}
-              placeholder={`Reply as Swapnil Boruah in ${selectedCourse?.name ?? 'course'}...`}
-              sendLabel="Reply"
-              disabled={!isThreadReady}
-              loading={!isThreadReady}
-              error={replyError}
-              heightClassName="h-[520px]"
-            />
+            {selectedCourse ? (
+              <CourseChatPanel
+                title={`${selectedCourse.name} — Student Messages`}
+                subtitle="Replies sync to Student Course Messenger"
+                messages={visibleMessages}
+                viewerRole="admin"
+                inputValue={replyText}
+                onInputChange={(val) => {
+                  setDraftsBySlug((prev) => ({ ...prev, [selectedCourse.slug]: val }));
+                }}
+                onSend={sendAdminReply}
+                onEditMessage={handleEditAdminMessage}
+                onDeleteMessage={handleDeleteAdminMessage}
+                placeholder={`Reply as Swapnil Boruah in ${selectedCourse.name}...`}
+                sendLabel="Reply"
+                disabled={!isThreadReady}
+                loading={!isThreadReady}
+                error={replyError}
+                heightClassName="h-[560px] rounded-none border-0"
+              />
+            ) : (
+              <div className="flex h-[560px] items-center justify-center p-6 text-sm text-[var(--color-muted)]">
+                No course channels yet. Courses added from WordPress will appear here.
+              </div>
+            )}
           </div>
         ) : null}
       </div>

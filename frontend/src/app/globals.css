@@ -45,7 +45,8 @@
 
 /* Invert white transparent logo in light (day) mode so it remains razor sharp */
 html:not(.dark) .brand img,
-html:not(.dark) .footer-brand img {
+html:not(.dark) .footer-brand img,
+html:not(.dark) .adm-mark-invert {
   filter: invert(1);
 }
 
@@ -668,9 +669,13 @@ html:not(.dark) .footer-brand img {
 .shery-course-card:hover .shery-course-cta { background: var(--color-accent); color: var(--color-accent-ink); }
 
 /* 4. Dual Opposing Infinite Marquee (Sheryians Testimonials/Features Row Rhythm) */
+@keyframes mws-marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
 .dual-marquee-wrap { display: flex; flex-direction: column; gap: var(--space-md); overflow: hidden; }
 .dual-marquee-row { width: 100%; overflow: hidden; }
-.dual-marquee-track { display: flex; width: max-content; gap: var(--space-md); animation: mws-marquee 38s linear infinite; }
+.dual-marquee-track { display: flex; width: max-content; gap: var(--space-md); padding-right: var(--space-md); animation: mws-marquee 38s linear infinite; }
 .dual-marquee-row.is-reverse .dual-marquee-track { animation-direction: reverse; animation-duration: 42s; }
 .dual-marquee-row:hover .dual-marquee-track { animation-play-state: paused; }
 .dual-marquee-card {
@@ -776,24 +781,7 @@ html:not(.dark) .footer-brand img {
 .collage-label span { font-size: var(--text-xs); opacity: 0.85; }
 
 /* 8. FAQ */
-.shery-faq-wrap { max-width: 820px; }
-.faq-list { display: flex; flex-direction: column; gap: var(--space-sm); }
-.faq-item { border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-card); background: var(--color-surface-card); }
-.faq-item.is-open { border-color: var(--color-accent); }
-.faq-item h3 { font-family: var(--font-body); font-size: var(--text-md); font-weight: 600; }
-.faq-item button { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); padding: var(--space-lg); border: 0; background: transparent; color: var(--color-ink); text-align: left; cursor: pointer; }
-.faq-icon { flex: none; width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-pill); background: var(--color-accent-soft); color: var(--color-accent); }
-.faq-panel p { padding: 0 var(--space-lg) var(--space-lg); color: var(--color-muted); font-size: var(--text-sm); line-height: 1.6; }
-.typing-caret {
-  display: inline-block;
-  margin-left: 2px;
-  color: var(--color-accent);
-  font-weight: 700;
-  animation: mws-caret 0.7s steps(2, start) infinite;
-}
-@keyframes mws-caret {
-  to { opacity: 0; }
-}
+.shery-faq-wrap { max-width: 1080px; }
 
 /* 9. Closing CTA with Floating Background Cards */
 .shery-closing {
@@ -1190,7 +1178,7 @@ html:not(.dark) .footer-brand img {
 .learn-video-overlay svg { color: var(--color-accent); }
 .learn-video-overlay span { font-size: var(--text-xs); color: var(--color-muted); }
 .learn-lesson-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-md); margin-block: var(--space-lg); }
-.learn-lesson-bar span { font-size: var(--text-xs); color: var(--color-accent); font-weight: 700; }
+.learn-lesson-bar > div > span { font-size: var(--text-xs); color: var(--color-accent); font-weight: 700; }
 .learn-lesson-bar h2 { font-size: var(--text-xl); color: var(--color-ink); margin-top: 2px; }
 .learn-tool-card { padding: var(--space-lg); border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-card); background: var(--color-surface-card); }
 .learn-tool-card h3 { font-size: var(--text-lg); color: var(--color-ink); margin-bottom: var(--space-xs); }

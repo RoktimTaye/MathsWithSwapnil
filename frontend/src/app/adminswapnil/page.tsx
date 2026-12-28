@@ -11,10 +11,8 @@ export const metadata: Metadata = buildPageMetadata({
 
 export default function AdminSwapnilPage() {
   return (
-    <main id="main" className="adm-page">
-      <div className="container">
-        <AdminDashboard />
-      </div>
+    <main id="main" className="min-h-dvh w-full bg-[var(--color-paper)]">
+      <AdminDashboard />
     </main>
   );
 }

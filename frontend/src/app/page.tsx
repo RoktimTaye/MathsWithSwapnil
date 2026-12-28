@@ -6,6 +6,7 @@ import { CourseCardGrid } from '@/components/CourseCardGrid';
 import { Faq } from '@/components/Faq';
 import { Motion } from '@/components/Motion';
 import { TrackMarquee } from '@/components/TrackMarquee';
+import { CardSpotlight } from '@/components/ui/card-spotlight';
 import { SonarGrid } from '@/components/ui/sonar-grid';
 import { site, whyChooseItems } from '@/content/site';
 import { DEFAULT_OG_IMAGE, SITE_NAME, SITE_URL } from '@/lib/seo';
@@ -119,25 +120,31 @@ export default function Home() {
             {/* Sheryians Signature Hero Bento Card Deck */}
             <div className="shery-hero-deck" data-story-media>
               <div className="shery-deck-left">
-                <div className="shery-deck-stat">
-                  <span className="shery-deck-icon" aria-hidden="true">÷</span>
-                  <strong>Live &amp; Recorded</strong>
-                  <p>Learn directly from Swapnil and revise lessons anytime at your own pace.</p>
-                </div>
-                <div className="shery-deck-stat">
-                  <span className="shery-deck-icon" aria-hidden="true">∑</span>
-                  <strong>Mocks &amp; Doubts</strong>
-                  <p>Topic-wise practice sets, full-length mock tests, and doubt clearing support.</p>
-                </div>
-                <div className="shery-deck-banner">
-                  <p>
-                    Build your <span className="italic-accent">strongest</span> maths score with concept-based learning.
-                  </p>
-                  <Link className="shery-deck-banner-link" href={site.dashboard}>
-                    <span>Student login</span>
-                    <ArrowRight />
-                  </Link>
-                </div>
+                <CardSpotlight className="shery-deck-stat">
+                  <div className="flex flex-col gap-1.5">
+                    <span className="shery-deck-icon" aria-hidden="true">÷</span>
+                    <strong>Live &amp; Recorded</strong>
+                    <p>Learn directly from Swapnil and revise lessons anytime at your own pace.</p>
+                  </div>
+                </CardSpotlight>
+                <CardSpotlight className="shery-deck-stat">
+                  <div className="flex flex-col gap-1.5">
+                    <span className="shery-deck-icon" aria-hidden="true">∑</span>
+                    <strong>Mocks &amp; Doubts</strong>
+                    <p>Topic-wise practice sets, full-length mock tests, and doubt clearing support.</p>
+                  </div>
+                </CardSpotlight>
+                <CardSpotlight className="shery-deck-banner">
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <p>
+                      Build your <span className="italic-accent">strongest</span> maths score with concept-based learning.
+                    </p>
+                    <Link className="shery-deck-banner-link" href={site.dashboard}>
+                      <span>Student login</span>
+                      <ArrowRight />
+                    </Link>
+                  </div>
+                </CardSpotlight>
               </div>
 
               <div className="shery-deck-media-wrap">
@@ -215,22 +222,30 @@ export default function Home() {
             <div className="dual-marquee-row">
               <div className="dual-marquee-track">
                 {[...whyChooseItems, ...whyChooseItems].map((item, i) => (
-                  <div className="dual-marquee-card" key={`r1-${item.number}-${i}`} aria-hidden={i >= whyChooseItems.length || undefined}>
+                  <CardSpotlight
+                    className="dual-marquee-card shrink-0"
+                    key={`r1-${item.number}-${i}`}
+                    aria-hidden={i >= whyChooseItems.length || undefined}
+                  >
                     <span className="dual-card-num num">{item.number}</span>
                     <h3>{item.title}</h3>
                     <p>{item.detail}</p>
-                  </div>
+                  </CardSpotlight>
                 ))}
               </div>
             </div>
             <div className="dual-marquee-row is-reverse" aria-hidden="true">
               <div className="dual-marquee-track">
                 {[...whyChooseItems.slice().reverse(), ...whyChooseItems.slice().reverse()].map((item, i) => (
-                  <div className="dual-marquee-card" key={`r2-${item.number}-${i}`} aria-hidden={i >= whyChooseItems.length || undefined}>
+                  <CardSpotlight
+                    className="dual-marquee-card shrink-0"
+                    key={`r2-${item.number}-${i}`}
+                    aria-hidden="true"
+                  >
                     <span className="dual-card-num num">{item.number}</span>
                     <h3>{item.title}</h3>
                     <p>{item.detail}</p>
-                  </div>
+                  </CardSpotlight>
                 ))}
               </div>
             </div>
@@ -363,22 +378,22 @@ export default function Home() {
           <ComparisonStepStack />
         </section>
 
-        {/* 8. Centered FAQ Accordion */}
+        {/* 8. Dribbble-style Pill Morph FAQ Accordion */}
         <section className="shery-section shery-section-dark2" id="faq" aria-labelledby="faq-title">
           <div className="container shery-faq-wrap">
-            <div className="shery-section-head" data-motion>
-              <span className="shery-bracket-tag">
-                <span className="cb tl" aria-hidden="true" />
-                <span className="cb tr" aria-hidden="true" />
-                <span className="cb bl" aria-hidden="true" />
-                <span className="cb br" aria-hidden="true" />
-                FAQS
-              </span>
-              <h2 id="faq-title">
-                Frequently Asked <span className="italic-accent">Questions</span>
-              </h2>
+            <div className="mb-10 flex flex-col justify-between gap-4 sm:flex-row sm:items-end" data-motion>
+              <div>
+                <h2 id="faq-title" className="text-4xl font-semibold tracking-tight text-[var(--color-ink)] sm:text-6xl">
+                  FAQ
+                </h2>
+              </div>
+              <p className="max-w-xs text-xs leading-relaxed text-[var(--color-muted)] sm:text-sm">
+                Answers about ADRE Maths, live &amp; recorded lectures, PDF notes, and student doubt support.
+              </p>
             </div>
-            <Faq />
+            <div className="ml-auto w-full max-w-3xl">
+              <Faq />
+            </div>
           </div>
         </section>
 
