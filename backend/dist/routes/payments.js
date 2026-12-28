@@ -6,7 +6,8 @@ import { getRazorpayConfig } from '../env.js';
 import { requireAuth } from '../lib/auth.js';
 import { HttpError, readJsonBody, readRawBody, sendJson } from '../lib/http.js';
 import { createRazorpayOrder, verifyPaymentSignature, verifyWebhookSignature, } from '../lib/razorpay.js';
-const CYCLE_MS = 30 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_VALIDITY_DAYS = 30;
 const WEBHOOK_MAX_BYTES = 256 * 1024; // 256 KB
 const createOrderSchema = z.object({
     courseId: z.string().uuid(),
@@ -16,9 +17,12 @@ const verifyPaymentSchema = z.object({
     razorpay_payment_id: z.string().min(1).max(128),
     razorpay_signature: z.string().min(1).max(256),
 });
-function nextPeriodEnd(current, now) {
+function nextPeriodEnd(current, now, validityDays) {
+    const safeDays = Number.isInteger(validityDays) && validityDays >= 1 && validityDays <= 3650
+        ? validityDays
+        : DEFAULT_VALIDITY_DAYS;
     const base = current && current.getTime() > now.getTime() ? current.getTime() : now.getTime();
-    return new Date(base + CYCLE_MS);
+    return new Date(base + safeDays * DAY_MS);
 }
 async function captureAndExtendEnrollment(params) {
     const db = getDb(false);
@@ -49,7 +53,13 @@ async function captureAndExtendEnrollment(params) {
         return existingEnrollment[0].currentPeriodEnd;
     }
     await db.update(orders).set({ status: 'paid' }).where(eq(orders.id, params.orderId));
-    const periodEnd = nextPeriodEnd(existingEnrollment[0]?.currentPeriodEnd ?? null, now);
+    const courseRows = await db
+        .select({ validityDays: courses.validityDays })
+        .from(courses)
+        .where(eq(courses.id, params.courseId))
+        .limit(1);
+    const validityDays = courseRows[0]?.validityDays ?? DEFAULT_VALIDITY_DAYS;
+    const periodEnd = nextPeriodEnd(existingEnrollment[0]?.currentPeriodEnd ?? null, now, validityDays);
     if (existingEnrollment[0]) {
         await db
             .update(enrollments)
@@ -80,6 +90,7 @@ export async function handlePaymentsRoute(req, res, method, pathname) {
             .select({
             id: courses.id,
             priceInr: courses.priceInr,
+            validityDays: courses.validityDays,
             isPublished: courses.isPublished,
         })
             .from(courses)
@@ -113,6 +124,7 @@ export async function handlePaymentsRoute(req, res, method, pathname) {
             orderId: razorpayOrder.id,
             amount: amountPaise,
             currency: 'INR',
+            validityDays: course.validityDays,
             keyId: config.keyId,
         });
         return true;

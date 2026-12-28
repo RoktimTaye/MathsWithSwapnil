@@ -12,7 +12,8 @@ import {
   verifyWebhookSignature,
 } from '../lib/razorpay.js';
 
-const CYCLE_MS = 30 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_VALIDITY_DAYS = 30;
 const WEBHOOK_MAX_BYTES = 256 * 1024; // 256 KB
 
 const createOrderSchema = z.object({
@@ -44,9 +45,13 @@ interface WebhookPayload {
   };
 }
 
-function nextPeriodEnd(current: Date | null, now: Date): Date {
+function nextPeriodEnd(current: Date | null, now: Date, validityDays: number): Date {
+  const safeDays =
+    Number.isInteger(validityDays) && validityDays >= 1 && validityDays <= 3650
+      ? validityDays
+      : DEFAULT_VALIDITY_DAYS;
   const base = current && current.getTime() > now.getTime() ? current.getTime() : now.getTime();
-  return new Date(base + CYCLE_MS);
+  return new Date(base + safeDays * DAY_MS);
 }
 
 async function captureAndExtendEnrollment(params: {
@@ -93,7 +98,18 @@ async function captureAndExtendEnrollment(params: {
 
   await db.update(orders).set({ status: 'paid' }).where(eq(orders.id, params.orderId));
 
-  const periodEnd = nextPeriodEnd(existingEnrollment[0]?.currentPeriodEnd ?? null, now);
+  const courseRows = await db
+    .select({ validityDays: courses.validityDays })
+    .from(courses)
+    .where(eq(courses.id, params.courseId))
+    .limit(1);
+  const validityDays = courseRows[0]?.validityDays ?? DEFAULT_VALIDITY_DAYS;
+
+  const periodEnd = nextPeriodEnd(
+    existingEnrollment[0]?.currentPeriodEnd ?? null,
+    now,
+    validityDays
+  );
 
   if (existingEnrollment[0]) {
     await db
@@ -132,6 +148,7 @@ export async function handlePaymentsRoute(
       .select({
         id: courses.id,
         priceInr: courses.priceInr,
+        validityDays: courses.validityDays,
         isPublished: courses.isPublished,
       })
       .from(courses)
@@ -170,6 +187,7 @@ export async function handlePaymentsRoute(
       orderId: razorpayOrder.id,
       amount: amountPaise,
       currency: 'INR',
+      validityDays: course.validityDays,
       keyId: config.keyId,
     });
     return true;

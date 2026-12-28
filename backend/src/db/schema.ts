@@ -81,26 +81,31 @@ export const contactSubmissions = pgTable(
   ]
 );
 
-export const courses = pgTable('courses', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  slug: text('slug').notNull().unique(),
-  title: text('title').notNull(),
-  category: text('category').notNull().default('Maths'),
-  tag: text('tag').notNull().default('Exam track'),
-  format: text('format').notNull().default('Live & Recorded'),
-  shortDescription: text('short_description').notNull(),
-  description: text('description').notNull(),
-  instructor: text('instructor').notNull().default('Swapnil Boruah'),
-  priceInr: integer('price_inr').notNull(),
-  originalPriceInr: integer('original_price_inr').notNull(),
-  thumbnailUrl: text('thumbnail_url'),
-  isLive: boolean('is_live').notNull().default(false),
-  isPublished: boolean('is_published').notNull().default(false),
-  viewsCount: integer('views_count').notNull().default(0),
-  sortOrder: integer('sort_order').notNull().default(0),
-  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
-});
+export const courses = pgTable(
+  'courses',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    slug: text('slug').notNull().unique(),
+    title: text('title').notNull(),
+    category: text('category').notNull().default('Maths'),
+    tag: text('tag').notNull().default('Exam track'),
+    format: text('format').notNull().default('Live & Recorded'),
+    shortDescription: text('short_description').notNull(),
+    description: text('description').notNull(),
+    instructor: text('instructor').notNull().default('Swapnil Boruah'),
+    priceInr: integer('price_inr').notNull(),
+    originalPriceInr: integer('original_price_inr').notNull(),
+    validityDays: integer('validity_days').notNull().default(30),
+    thumbnailUrl: text('thumbnail_url'),
+    isLive: boolean('is_live').notNull().default(false),
+    isPublished: boolean('is_published').notNull().default(false),
+    viewsCount: integer('views_count').notNull().default(0),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [check('courses_validity_days_check', sql`${t.validityDays} BETWEEN 1 AND 3650`)]
+);
 
 export const modules = pgTable(
   'modules',

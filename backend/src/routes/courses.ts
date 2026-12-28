@@ -1,12 +1,22 @@
 import type http from 'node:http';
 import { and, asc, eq } from 'drizzle-orm';
+import { z } from 'zod';
 import { getDb } from '../db/index.js';
 import { courses, enrollments, lessons, modules } from '../db/schema.js';
-import { getOptionalUser, type AuthUser } from '../lib/auth.js';
-import { sendJson } from '../lib/http.js';
+import { getOptionalUser, requireRole, type AuthUser } from '../lib/auth.js';
+import { HttpError, readJsonBody, sendJson } from '../lib/http.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SLUG_RE = /^[a-z0-9-]+$/i;
+
+const updateCourseAdminSchema = z
+  .object({
+    priceInr: z.number().int().positive().max(1_000_000).optional(),
+    validityDays: z.number().int().min(1).max(3650).optional(),
+  })
+  .refine((data) => data.priceInr !== undefined || data.validityDays !== undefined, {
+    message: 'Provide priceInr or validityDays',
+  });
 
 async function hasCourseAccess(user: AuthUser | null, courseId: string): Promise<boolean> {
   if (!user) return false;
@@ -34,6 +44,50 @@ export async function handleCoursesRoute(
   method: string,
   pathname: string
 ): Promise<boolean> {
+  if (method === 'PATCH') {
+    const adminMatch = /^\/api\/admin\/courses\/([^/]+)$/.exec(pathname);
+    if (!adminMatch) return false;
+
+    await requireRole(req, 'admin');
+    const courseId = adminMatch[1];
+    if (!courseId || !UUID_RE.test(courseId)) {
+      throw new HttpError(400, 'Invalid course id');
+    }
+
+    const body = await readJsonBody(req);
+    const parsed = updateCourseAdminSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new HttpError(400, parsed.error.issues[0]?.message || 'Invalid update payload');
+    }
+
+    const db = getDb(false);
+    const updated = await db
+      .update(courses)
+      .set({
+        ...(parsed.data.priceInr !== undefined ? { priceInr: parsed.data.priceInr } : {}),
+        ...(parsed.data.validityDays !== undefined
+          ? { validityDays: parsed.data.validityDays }
+          : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(courses.id, courseId))
+      .returning({
+        id: courses.id,
+        slug: courses.slug,
+        title: courses.title,
+        priceInr: courses.priceInr,
+        validityDays: courses.validityDays,
+        updatedAt: courses.updatedAt,
+      });
+
+    if (!updated[0]) {
+      throw new HttpError(404, 'Course not found');
+    }
+
+    sendJson(res, 200, { course: updated[0] });
+    return true;
+  }
+
   if (method !== 'GET') return false;
 
   if (pathname === '/api/courses') {
@@ -50,6 +104,7 @@ export async function handleCoursesRoute(
         instructor: courses.instructor,
         priceInr: courses.priceInr,
         originalPriceInr: courses.originalPriceInr,
+        validityDays: courses.validityDays,
         thumbnailUrl: courses.thumbnailUrl,
         isLive: courses.isLive,
         viewsCount: courses.viewsCount,
@@ -84,6 +139,7 @@ export async function handleCoursesRoute(
         instructor: courses.instructor,
         priceInr: courses.priceInr,
         originalPriceInr: courses.originalPriceInr,
+        validityDays: courses.validityDays,
         thumbnailUrl: courses.thumbnailUrl,
         isLive: courses.isLive,
         viewsCount: courses.viewsCount,

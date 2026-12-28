@@ -1,0 +1,2 @@
+ALTER TABLE "courses" ADD COLUMN "validity_days" integer DEFAULT 30 NOT NULL;--> statement-breakpoint
+ALTER TABLE "courses" ADD CONSTRAINT "courses_validity_days_check" CHECK ("courses"."validity_days" BETWEEN 1 AND 3650);

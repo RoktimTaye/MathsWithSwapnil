@@ -61,6 +61,7 @@ export const courses = pgTable('courses', {
     instructor: text('instructor').notNull().default('Swapnil Boruah'),
     priceInr: integer('price_inr').notNull(),
     originalPriceInr: integer('original_price_inr').notNull(),
+    validityDays: integer('validity_days').notNull().default(30),
     thumbnailUrl: text('thumbnail_url'),
     isLive: boolean('is_live').notNull().default(false),
     isPublished: boolean('is_published').notNull().default(false),
@@ -68,7 +69,7 @@ export const courses = pgTable('courses', {
     sortOrder: integer('sort_order').notNull().default(0),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
-});
+}, (t) => [check('courses_validity_days_check', sql `${t.validityDays} BETWEEN 1 AND 3650`)]);
 export const modules = pgTable('modules', {
     id: uuid('id').defaultRandom().primaryKey(),
     courseId: uuid('course_id')
