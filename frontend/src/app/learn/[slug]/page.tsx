@@ -2,13 +2,15 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { CoursePlayer } from '@/components/CoursePlayer';
 import { getSubjectBySlug } from '@/content/site';
+import { fetchCourseDetailFromBackend } from '@/lib/courses';
 import { buildPageMetadata } from '@/lib/seo';
 
 export const dynamic = 'force-dynamic';
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
-  const subject = getSubjectBySlug(slug);
+  const detail = await fetchCourseDetailFromBackend(slug);
+  const subject = detail?.subject ?? getSubjectBySlug(slug);
   if (!subject) {
     return buildPageMetadata({
       title: 'Course Player',
@@ -38,7 +40,8 @@ export default async function LearnCoursePage({
   const rawLesson = resolvedSearch.lesson;
   const initialLessonId = Array.isArray(rawLesson) ? rawLesson[0] : rawLesson;
 
-  const subject = getSubjectBySlug(slug);
+  const detail = await fetchCourseDetailFromBackend(slug);
+  const subject = detail?.subject ?? getSubjectBySlug(slug);
   if (!subject) notFound();
 
   return (
@@ -48,6 +51,7 @@ export default async function LearnCoursePage({
           key={`${subject.slug}-${initialLessonId ?? 'default'}`}
           subject={subject}
           initialLessonId={initialLessonId}
+          backendLessons={detail?.lessons}
         />
       </div>
     </main>

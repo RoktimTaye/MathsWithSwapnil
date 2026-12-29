@@ -686,7 +686,7 @@ export const AuthComponent = ({ onLogin, onRegister, onGoogleAuth, onForgotPassw
                     type="button"
                     aria-label={showPassword ? "Hide password" : "Show password"}
                     onClick={() => setShowPassword(!showPassword)}
-                    className="mr-1 rounded-full p-2 text-foreground/75 transition-colors hover:text-foreground"
+                    className="mr-1 inline-flex h-11 w-11 items-center justify-center rounded-full text-foreground/75 transition-colors hover:text-foreground"
                   >
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>

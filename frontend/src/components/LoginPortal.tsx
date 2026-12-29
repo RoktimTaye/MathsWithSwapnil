@@ -9,8 +9,9 @@ import { AnimatedThemeToggler } from '@/components/ui/animated-theme-toggler';
 import { LoaderThree } from '@/components/ui/loader';
 import { AuthComponent } from '@/components/ui/sign-up';
 import { SonarGrid } from '@/components/ui/sonar-grid';
-import { subjects } from '@/content/site';
-import { authApi, coursesApi, type AuthUser } from '@/lib/api';
+import { subjects, type Subject } from '@/content/site';
+import { authApi, coursesApi, subscriptionApi, type AuthUser } from '@/lib/api';
+import { mapBackendCourseToSubject } from '@/lib/courses';
 
 function getSafeReturnTo(raw?: string): string | null {
   if (!raw || typeof window === 'undefined') return null;
@@ -28,6 +29,7 @@ export function LoginPortal({ returnTo }: { returnTo?: string }) {
   const [checkingSession, setCheckingSession] = useState(true);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [enrolledSlugs, setEnrolledSlugs] = useState<string[] | null>(null);
+  const [availableCourses, setAvailableCourses] = useState<Subject[]>([...subjects]);
   const [enrollmentError, setEnrollmentError] = useState('');
   const [enrollmentRetryKey, setEnrollmentRetryKey] = useState(0);
   const [signOutError, setSignOutError] = useState('');
@@ -54,27 +56,24 @@ export function LoginPortal({ returnTo }: { returnTo?: string }) {
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
-    Promise.all(
-      subjects.map(async (subject) => {
-        try {
-          const res = await coursesApi.getBySlug(subject.slug);
-          return { slug: res.enrolled ? subject.slug : null, failed: false };
-        } catch {
-          return { slug: null, failed: true };
-        }
+    Promise.all([coursesApi.list(), subscriptionApi.status()])
+      .then(([coursesRes, subRes]) => {
+        if (cancelled) return;
+        const mapped = (coursesRes.courses ?? []).map((c, idx) =>
+          mapBackendCourseToSubject(c, idx)
+        );
+        setAvailableCourses(mapped);
+        const activeSlugs = (subRes.subscriptions ?? [])
+          .filter((s) => s.active && s.courseSlug)
+          .map((s) => s.courseSlug as string);
+        setEnrolledSlugs(activeSlugs);
+        setEnrollmentError('');
       })
-    ).then((results) => {
-      if (cancelled) return;
-      const loaded = results
-        .map((r) => r.slug)
-        .filter((slug): slug is string => slug !== null);
-      const anyFailed = results.some((r) => r.failed);
-      setEnrolledSlugs((prev) => {
-        if (loaded.length > 0) return loaded;
-        return anyFailed && prev ? prev : [];
+      .catch(() => {
+        if (cancelled) return;
+        setEnrolledSlugs((prev) => prev ?? []);
+        setEnrollmentError('Unable to verify your course enrollments right now.');
       });
-      setEnrollmentError(anyFailed ? 'Unable to verify your course enrollments right now.' : '');
-    });
     return () => {
       cancelled = true;
     };
@@ -125,7 +124,7 @@ export function LoginPortal({ returnTo }: { returnTo?: string }) {
 
   if (user) {
     const enrolledCourses = enrolledSlugs
-      ? subjects.filter((subject) => enrolledSlugs.includes(subject.slug))
+      ? availableCourses.filter((subject) => enrolledSlugs.includes(subject.slug))
       : [];
 
     return (

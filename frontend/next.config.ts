@@ -19,6 +19,10 @@ const nextConfig: NextConfig = {
   devIndicators: false,
   trailingSlash: false,
   poweredByHeader: false,
+  images: {
+    unoptimized: true,
+    remotePatterns: [{ protocol: 'https', hostname: '**' }]
+  },
   async redirects() {
     return [
       { source: '/hello-world', destination: '/', permanent: true },
@@ -26,9 +30,7 @@ const nextConfig: NextConfig = {
       { source: '/author/admin', destination: '/', permanent: true },
       { source: '/all-courses', destination: '/courses', permanent: true },
       { source: '/about-us', destination: '/about', permanent: true },
-      { source: '/pricing-faq', destination: '/faq', permanent: true },
-      { source: '/courses/adre-maths-course', destination: '/courses/adre', permanent: true },
-      { source: '/courses/adre-maths-course/:id', destination: '/courses/adre', permanent: true }
+      { source: '/pricing-faq', destination: '/faq', permanent: true }
     ];
   },
   async headers() {

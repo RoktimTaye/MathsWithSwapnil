@@ -4,35 +4,113 @@ import Link from 'next/link';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { CheckCircle2, FileText, Lock, MessageSquare, PlayCircle } from 'lucide-react';
 import { CourseChatPanel } from '@/components/ui/CourseChatPanel';
-import { adreLessons, sampleQuizQuestions } from '@/content/adre-lessons';
+import { adreLessons } from '@/content/adre-lessons';
 import type { Subject } from '@/content/site';
-import { authApi, subscriptionApi, type SubscriptionRecord } from '@/lib/api';
+import { authApi, coursesApi, subscriptionApi, type BackendLesson, type SubscriptionRecord } from '@/lib/api';
 import { appendCourseMessage, createCourseMessage, deleteCourseMessage, editCourseMessage, getCourseMessengerStorageKey, loadCourseMessages, type CourseMessage } from '@/lib/course-messenger';
 
-const TOOL_TABS = ['notes', 'quiz', 'messenger'] as const;
+const TOOL_TABS = ['video', 'notes', 'quiz', 'messenger'] as const;
 type ToolTab = (typeof TOOL_TABS)[number];
 
-export function CoursePlayer({ subject, initialLessonId }: { subject: Subject; initialLessonId?: string }) {
-  const lessons = subject.slug === 'adre'
-    ? adreLessons
-    : subject.modules.map((title, idx) => ({
-        id: `${subject.slug}-${idx + 1}`,
-        number: idx + 1,
-        title,
-        duration: 'Video lesson',
-        isFreePreview: idx === 0
-      }));
+const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'] as const;
+
+function decodeHtmlEntities(text: string): string {
+  return text
+    .replace(/&minus;/gi, '−')
+    .replace(/&times;/gi, '×')
+    .replace(/&divide;/gi, '÷')
+    .replace(/&plusmn;/gi, '±')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)));
+}
+
+function toEmbedUrl(provider: string | null | undefined, ref: string | null | undefined): string | null {
+  if (!ref) return null;
+  const trimmed = ref.trim();
+  if ((provider === 'youtube' || !provider) && /^[a-zA-Z0-9_-]{11}$/.test(trimmed)) {
+    return `https://www.youtube-nocookie.com/embed/${trimmed}`;
+  }
+  if (provider === 'youtube' || /youtube\.com|youtu\.be/i.test(trimmed)) {
+    try {
+      const u = new URL(trimmed);
+      let videoId = u.searchParams.get('v');
+      if (!videoId && u.hostname.includes('youtu.be')) {
+        videoId = u.pathname.split('/').filter(Boolean)[0] ?? null;
+      }
+      if (!videoId && u.pathname.includes('/live/')) {
+        videoId = u.pathname.split('/live/')[1]?.split('/')[0] ?? null;
+      }
+      if (!videoId && u.pathname.includes('/embed/')) {
+        videoId = u.pathname.split('/embed/')[1]?.split('/')[0] ?? null;
+      }
+      if (videoId) return `https://www.youtube-nocookie.com/embed/${videoId}`;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function sanitizeLessonHtml(html: string): string {
+  return html
+    .replace(/<(script|style|iframe|object|embed|form)[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(script|style|iframe|object|embed|form)[^>]*\/?>/gi, '')
+    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/\s+(href|src)\s*=\s*(?:"\s*(?:javascript|data):[^"]*"|'\s*(?:javascript|data):[^']*')/gi, '');
+}
+
+export function CoursePlayer({
+  subject,
+  initialLessonId,
+  backendLessons
+}: {
+  subject: Subject;
+  initialLessonId?: string;
+  backendLessons?: BackendLesson[];
+}) {
+  const lessons =
+    backendLessons && backendLessons.length > 0
+      ? backendLessons.map((l, idx) => ({
+          id: l.id,
+          number: idx + 1,
+          title: l.title,
+          duration: l.durationLabel || (l.postType === 'stm-quizzes' ? 'Quiz' : 'Video lesson'),
+          isFreePreview: l.isFreePreview
+        }))
+      : subject.slug === 'adre'
+        ? adreLessons
+        : subject.modules.map((title, idx) => ({
+            id: `${subject.slug}-${idx + 1}`,
+            number: idx + 1,
+            title,
+            duration: 'Video lesson',
+            isFreePreview: idx === 0
+          }));
 
   const resolvedInitialId = initialLessonId && lessons.some((l) => l.id === initialLessonId)
     ? initialLessonId
     : (lessons[0]?.id ?? '');
 
   const [activeId, setActiveId] = useState(resolvedInitialId);
+  const [activeLessonDetail, setActiveLessonDetail] = useState<BackendLesson | null>(null);
+  const [lessonLoading, setLessonLoading] = useState(false);
+  const [activeQuizDetail, setActiveQuizDetail] = useState<BackendLesson | null>(null);
+  const [quizLoading, setQuizLoading] = useState(false);
+  const [selectedQuizId, setSelectedQuizId] = useState<string>(() => {
+    const firstQuiz = backendLessons?.find((l) => l.postType === 'stm-quizzes');
+    return firstQuiz?.id ?? '';
+  });
   const [completedIds, setCompletedIds] = useState<string[]>([]);
-  const [toolTab, setToolTab] = useState<ToolTab>('notes');
+  const [toolTab, setToolTab] = useState<ToolTab>('video');
   const [subChecked, setSubChecked] = useState(false);
   const [subscription, setSubscription] = useState<SubscriptionRecord | null>(null);
   const toolTabRefs = useRef<Record<ToolTab, HTMLButtonElement | null>>({
+    video: null,
     notes: null,
     quiz: null,
     messenger: null
@@ -41,6 +119,7 @@ export function CoursePlayer({ subject, initialLessonId }: { subject: Subject; i
   // Quiz state
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [submitted, setSubmitted] = useState(false);
+  const [quizView, setQuizView] = useState<'quiz' | 'score'>('quiz');
 
   // Per-course Student <-> Admin Messenger state
   const [msgInput, setMsgInput] = useState('');
@@ -118,9 +197,92 @@ export function CoursePlayer({ subject, initialLessonId }: { subject: Subject; i
   }, [subject.slug, subject.name]);
 
   const activeLesson = lessons.find((l) => l.id === activeId) ?? lessons[0];
+  const courseQuizzes = (backendLessons ?? []).filter((l) => l.postType === 'stm-quizzes');
+  const activeQuizMeta =
+    courseQuizzes.find((q) => q.id === selectedQuizId) ?? courseQuizzes[0] ?? null;
   const hasActiveSubscription = Boolean(subscription?.active);
   const canWatchLesson = Boolean(activeLesson?.isFreePreview || hasActiveSubscription);
   const progressPct = Math.round((completedIds.length / Math.max(1, lessons.length)) * 100);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!canWatchLesson || !activeLesson?.id || !backendLessons?.length) {
+      Promise.resolve().then(() => {
+        if (cancelled) return;
+        setActiveLessonDetail(null);
+        setLessonLoading(false);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+    const meta = backendLessons.find((l) => l.id === activeLesson.id);
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      if (meta?.postType === 'stm-quizzes') {
+        setSelectedQuizId((prev) => {
+          if (prev !== meta.id) {
+            setAnswers({});
+            setSubmitted(false);
+            setQuizView('quiz');
+          }
+          return meta.id;
+        });
+        setToolTab('quiz');
+      }
+      setActiveLessonDetail(null);
+      setLessonLoading(true);
+    });
+    coursesApi
+      .getLesson(subject.slug, activeLesson.id)
+      .then((res) => {
+        if (!cancelled) setActiveLessonDetail(res.lesson);
+      })
+      .catch(() => {
+        if (!cancelled) setActiveLessonDetail(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLessonLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [canWatchLesson, activeLesson?.id, subject.slug, backendLessons]);
+
+  const canAccessActiveQuiz = Boolean(hasActiveSubscription || activeQuizMeta?.isFreePreview);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!canAccessActiveQuiz || !activeQuizMeta?.id) {
+      Promise.resolve().then(() => {
+        if (cancelled) return;
+        setActiveQuizDetail(null);
+        setQuizLoading(false);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      setActiveQuizDetail(null);
+      setQuizLoading(true);
+    });
+    coursesApi
+      .getLesson(subject.slug, activeQuizMeta.id)
+      .then((res) => {
+        if (!cancelled) setActiveQuizDetail(res.lesson);
+      })
+      .catch(() => {
+        if (!cancelled) setActiveQuizDetail(null);
+      })
+      .finally(() => {
+        if (!cancelled) setQuizLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [canAccessActiveQuiz, activeQuizMeta?.id, subject.slug]);
 
   function toggleComplete(id: string) {
     const progressKey = `mws-progress-${subject.slug}`;
@@ -146,7 +308,11 @@ export function CoursePlayer({ subject, initialLessonId }: { subject: Subject; i
     }
   }
 
-  const scoreCount = sampleQuizQuestions.filter((q) => answers[q.id] === q.correctIndex).length;
+  const quizQuestions =
+    activeQuizDetail?.quizQuestions ??
+    (activeLessonDetail?.id === activeQuizMeta?.id ? activeLessonDetail?.quizQuestions : undefined) ??
+    [];
+  const scoreCount = quizQuestions.filter((q) => answers[q.id] === q.correctIndex).length;
 
   async function sendStudentMessage() {
     const text = msgInput.trim();
@@ -222,102 +388,154 @@ export function CoursePlayer({ subject, initialLessonId }: { subject: Subject; i
 
       <div className="learn-grid">
         <div className="learn-stage">
-          <div className="learn-video-frame">
-            <div className="learn-video-overlay">
-              {subChecked && !canWatchLesson ? (
-                <>
-                  <Lock size={44} aria-hidden="true" />
-                  <strong>{activeLesson?.title}</strong>
-                  <span>
-                    {subscription
-                      ? `Your 30-day access has expired. Renew for ₹${subject.price} to unlock all ${lessons.length} lessons.`
-                      : `Enroll in ${subject.name} (₹${subject.price}) to unlock all ${lessons.length} lessons, PDF notes & doubt messenger.`}
-                  </span>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginTop: '0.5rem', justifyContent: 'center' }}>
-                    <Link href={`/courses/${subject.slug}`} className="button button-red">
-                      {subscription ? `Renew for ₹${subject.price}` : `Enroll Now — ₹${subject.price}`}
-                    </Link>
-                    <Link href={`/login?returnTo=${encodeURIComponent(`/learn/${subject.slug}`)}`} className="button button-outline">
-                      Student Login
-                    </Link>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <PlayCircle size={48} />
-                  <strong>{activeLesson?.title}</strong>
-                  <span>
-                    {activeLesson?.isFreePreview
-                      ? 'Free preview player frame (ready for YouTube / Bunny Stream embed)'
-                      : 'Lesson player frame (ready for signed Bunny Stream token)'}
-                  </span>
-                </>
-              )}
-            </div>
+          {/* Top workspace strip matching reference video (borderless, green active pill) */}
+          <div
+            className="mb-5 flex flex-wrap items-center gap-2 border-b border-[var(--color-rule)] pb-3"
+            role="tablist"
+            aria-label="Course workspace"
+          >
+            <button
+              ref={(el) => { toolTabRefs.current.video = el; }}
+              id="learn-tab-video"
+              type="button"
+              role="tab"
+              aria-selected={toolTab === 'video'}
+              aria-controls="learn-panel-video"
+              tabIndex={toolTab === 'video' ? 0 : -1}
+              className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-lms-green-border)] ${
+                toolTab === 'video'
+                  ? 'bg-[var(--color-lms-green)] text-[var(--color-lms-green-ink)]'
+                  : 'text-[var(--color-ink)] opacity-75 hover:opacity-100'
+              }`}
+              onClick={() => setToolTab('video')}
+              onKeyDown={(e) => handleToolTabKeyDown(e, 'video')}
+            >
+              <PlayCircle size={15} aria-hidden="true" /> Video Lesson
+            </button>
+            <button
+              ref={(el) => { toolTabRefs.current.notes = el; }}
+              id="learn-tab-notes"
+              type="button"
+              role="tab"
+              aria-selected={toolTab === 'notes'}
+              aria-controls="learn-panel-notes"
+              tabIndex={toolTab === 'notes' ? 0 : -1}
+              className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-lms-green-border)] ${
+                toolTab === 'notes'
+                  ? 'bg-[var(--color-lms-green)] text-[var(--color-lms-green-ink)]'
+                  : 'text-[var(--color-ink)] opacity-75 hover:opacity-100'
+              }`}
+              onClick={() => setToolTab('notes')}
+              onKeyDown={(e) => handleToolTabKeyDown(e, 'notes')}
+            >
+              <FileText size={15} aria-hidden="true" /> Notes PDF
+            </button>
+            <button
+              ref={(el) => { toolTabRefs.current.quiz = el; }}
+              id="learn-tab-quiz"
+              type="button"
+              role="tab"
+              aria-selected={toolTab === 'quiz'}
+              aria-controls="learn-panel-quiz"
+              tabIndex={toolTab === 'quiz' ? 0 : -1}
+              className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-lms-green-border)] ${
+                toolTab === 'quiz'
+                  ? 'bg-[var(--color-lms-green)] text-[var(--color-lms-green-ink)]'
+                  : 'text-[var(--color-ink)] opacity-75 hover:opacity-100'
+              }`}
+              onClick={() => setToolTab('quiz')}
+              onKeyDown={(e) => handleToolTabKeyDown(e, 'quiz')}
+            >
+              <CheckCircle2 size={15} aria-hidden="true" /> Practice Quiz
+            </button>
+            <button
+              ref={(el) => { toolTabRefs.current.messenger = el; }}
+              id="learn-tab-messenger"
+              type="button"
+              role="tab"
+              aria-selected={toolTab === 'messenger'}
+              aria-controls="learn-panel-messenger"
+              tabIndex={toolTab === 'messenger' ? 0 : -1}
+              className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-lms-green-border)] ${
+                toolTab === 'messenger'
+                  ? 'bg-[var(--color-lms-green)] text-[var(--color-lms-green-ink)]'
+                  : 'text-[var(--color-ink)] opacity-75 hover:opacity-100'
+              }`}
+              onClick={() => setToolTab('messenger')}
+              onKeyDown={(e) => handleToolTabKeyDown(e, 'messenger')}
+            >
+              <MessageSquare size={15} aria-hidden="true" /> Course Messenger
+            </button>
           </div>
 
-          <div className="learn-lesson-bar">
-            <div>
-              <span className="num">Lesson {activeLesson?.number} · {activeLesson?.duration}</span>
-              <h2>{activeLesson?.title}</h2>
+          {toolTab === 'video' ? (
+            <div id="learn-panel-video" role="tabpanel" aria-labelledby="learn-tab-video">
+              <div className="learn-video-frame">
+                <div className="learn-video-overlay">
+                  {subChecked && !canWatchLesson ? (
+                    <>
+                      <Lock size={44} aria-hidden="true" />
+                      <strong>{activeLesson?.title}</strong>
+                      <span>
+                        {subscription
+                          ? `Your 30-day access has expired. Renew for ₹${subject.price} to unlock all ${lessons.length} lessons.`
+                          : `Enroll in ${subject.name} (₹${subject.price}) to unlock all ${lessons.length} lessons, PDF notes & doubt messenger.`}
+                      </span>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginTop: '0.5rem', justifyContent: 'center' }}>
+                        <Link href={`/courses/${subject.slug}`} className="button button-red">
+                          {subscription ? `Renew for ₹${subject.price}` : `Enroll Now — ₹${subject.price}`}
+                        </Link>
+                        <Link href={`/login?returnTo=${encodeURIComponent(`/learn/${subject.slug}`)}`} className="button button-outline">
+                          Student Login
+                        </Link>
+                      </div>
+                    </>
+                  ) : (() => {
+                    const embedUrl = toEmbedUrl(activeLessonDetail?.videoProvider, activeLessonDetail?.videoRef);
+                    if (embedUrl) {
+                      return (
+                        <iframe
+                          src={embedUrl}
+                          title={activeLesson?.title || 'Lesson video'}
+                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                          allowFullScreen
+                          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0 }}
+                        />
+                      );
+                    }
+                    return (
+                      <>
+                        <PlayCircle size={48} />
+                        <strong>{activeLesson?.title}</strong>
+                        <span>
+                          {lessonLoading ? 'Loading video...' : 'No video in this section'}
+                        </span>
+                      </>
+                    );
+                  })()}
+                </div>
+              </div>
+
+              <div className="learn-lesson-bar">
+                <div>
+                  <span className="num">Lesson {activeLesson?.number} · {activeLesson?.duration}</span>
+                  <h2>{activeLesson?.title}</h2>
+                </div>
+                {activeLesson ? (
+                  <button
+                    type="button"
+                    className={`button ${completedIds.includes(activeLesson.id) ? 'button-red' : 'button-outline'}`}
+                    onClick={() => toggleComplete(activeLesson.id)}
+                  >
+                    <CheckCircle2 size={16} aria-hidden="true" />
+                    <span>{completedIds.includes(activeLesson.id) ? 'Completed' : 'Mark complete'}</span>
+                  </button>
+                ) : null}
+              </div>
             </div>
-            {activeLesson ? (
-              <button
-                type="button"
-                className={`button ${completedIds.includes(activeLesson.id) ? 'button-red' : 'button-outline'}`}
-                onClick={() => toggleComplete(activeLesson.id)}
-              >
-                <CheckCircle2 size={16} aria-hidden="true" />
-                <span>{completedIds.includes(activeLesson.id) ? 'Completed' : 'Mark complete'}</span>
-              </button>
-            ) : null}
-          </div>
+          ) : null}
 
           <div className="learn-tools">
-            <div className="detail-tab-bar" role="tablist" aria-label="Lesson tools">
-              <button
-                ref={(el) => { toolTabRefs.current.notes = el; }}
-                id="learn-tab-notes"
-                type="button"
-                role="tab"
-                aria-selected={toolTab === 'notes'}
-                aria-controls="learn-panel-notes"
-                tabIndex={toolTab === 'notes' ? 0 : -1}
-                className={toolTab === 'notes' ? 'is-active' : ''}
-                onClick={() => setToolTab('notes')}
-                onKeyDown={(e) => handleToolTabKeyDown(e, 'notes')}
-              >
-                <FileText size={15} aria-hidden="true" /> Notes PDF
-              </button>
-              <button
-                ref={(el) => { toolTabRefs.current.quiz = el; }}
-                id="learn-tab-quiz"
-                type="button"
-                role="tab"
-                aria-selected={toolTab === 'quiz'}
-                aria-controls="learn-panel-quiz"
-                tabIndex={toolTab === 'quiz' ? 0 : -1}
-                className={toolTab === 'quiz' ? 'is-active' : ''}
-                onClick={() => setToolTab('quiz')}
-                onKeyDown={(e) => handleToolTabKeyDown(e, 'quiz')}
-              >
-                <CheckCircle2 size={15} aria-hidden="true" /> Practice Quiz
-              </button>
-              <button
-                ref={(el) => { toolTabRefs.current.messenger = el; }}
-                id="learn-tab-messenger"
-                type="button"
-                role="tab"
-                aria-selected={toolTab === 'messenger'}
-                aria-controls="learn-panel-messenger"
-                tabIndex={toolTab === 'messenger' ? 0 : -1}
-                className={toolTab === 'messenger' ? 'is-active' : ''}
-                onClick={() => setToolTab('messenger')}
-                onKeyDown={(e) => handleToolTabKeyDown(e, 'messenger')}
-              >
-                <MessageSquare size={15} aria-hidden="true" /> Course Messenger
-              </button>
-            </div>
 
             {toolTab === 'notes' ? (
               <div
@@ -327,8 +545,44 @@ export function CoursePlayer({ subject, initialLessonId }: { subject: Subject; i
                 tabIndex={0}
                 className="learn-tool-card"
               >
-                <h3>Lesson Notes &amp; Practice Sheet</h3>
-                <p>PDF notes and topic-wise practice worksheets for {activeLesson?.title}. Connect signed Storage URLs here when backend is added.</p>
+                <h3>Lesson Notes &amp; PDFs</h3>
+                {lessonLoading ? (
+                  <div className="mt-3 space-y-2.5 animate-pulse motion-reduce:animate-none" aria-busy="true" aria-label="Loading lesson notes">
+                    <div className="h-4 w-48 rounded bg-[var(--color-rule)]" />
+                    <div className="h-3 w-full rounded bg-[var(--color-rule)]" />
+                    <div className="h-3 w-5/6 rounded bg-[var(--color-rule)]" />
+                  </div>
+                ) : (
+                  <>
+                    {activeLessonDetail?.files && activeLessonDetail.files.length > 0 ? (
+                      <ul className="mt-3 space-y-2">
+                        {activeLessonDetail.files.map((file) => (
+                          <li key={file.id}>
+                            <a
+                              href={file.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-2 text-sm font-medium text-[var(--color-accent)] underline underline-offset-4"
+                            >
+                              <FileText size={15} aria-hidden="true" />
+                              <span>{file.title}</span>
+                            </a>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                    {activeLessonDetail?.contentHtml ? (
+                      <div
+                        className="mt-3 text-sm leading-relaxed text-[var(--color-muted)]"
+                        dangerouslySetInnerHTML={{
+                          __html: sanitizeLessonHtml(activeLessonDetail.contentHtml)
+                        }}
+                      />
+                    ) : !activeLessonDetail?.files?.length ? (
+                      <p>No notes uploaded for this lesson yet.</p>
+                    ) : null}
+                  </>
+                )}
               </div>
             ) : null}
 
@@ -339,45 +593,255 @@ export function CoursePlayer({ subject, initialLessonId }: { subject: Subject; i
                 aria-labelledby="learn-tab-quiz"
                 className="learn-tool-card"
               >
-                <h3>Quick Concept Check</h3>
-                <div className="quiz-stack">
-                  {sampleQuizQuestions.map((q, qi) => (
-                    <div key={q.id} className="quiz-q">
-                      <p><strong>{qi + 1}. {q.prompt}</strong></p>
-                      <div className="quiz-opts">
-                        {q.options.map((opt, oi) => {
-                          const picked = answers[q.id] === oi;
-                          return (
-                            <button
-                              key={opt}
-                              type="button"
-                              aria-pressed={picked}
-                              className={`quiz-opt${picked ? ' is-picked' : ''}${submitted && oi === q.correctIndex ? ' is-correct' : ''}`}
-                              onClick={() => !submitted && setAnswers((prev) => ({ ...prev, [q.id]: oi }))}
-                            >
-                              {opt}
-                            </button>
-                          );
-                        })}
-                      </div>
-                      {submitted ? <p className="quiz-exp">{q.explanation}</p> : null}
-                    </div>
-                  ))}
-                </div>
-                <div className="quiz-footer">
-                  {submitted ? (
-                    <>
-                      <strong className="num">Score: {scoreCount} / {sampleQuizQuestions.length}</strong>
-                      <button type="button" className="button button-outline" onClick={() => { setAnswers({}); setSubmitted(false); }}>
-                        Retake Quiz
+                {courseQuizzes.length > 1 ? (
+                  <div className="mb-4 flex flex-wrap gap-2">
+                    {courseQuizzes.map((qz) => (
+                      <button
+                        key={qz.id}
+                        type="button"
+                        className={`course-filter-pill${qz.id === activeQuizMeta?.id ? ' is-active' : ''}`}
+                        onClick={() => {
+                          setSelectedQuizId(qz.id);
+                          setAnswers({});
+                          setSubmitted(false);
+                          setQuizView('quiz');
+                        }}
+                      >
+                        {qz.title}
                       </button>
-                    </>
-                  ) : (
-                    <button type="button" className="button button-red" onClick={() => setSubmitted(true)}>
-                      Submit Answers
-                    </button>
-                  )}
-                </div>
+                    ))}
+                  </div>
+                ) : null}
+
+                {courseQuizzes.length === 0 ? (
+                  <>
+                    <h3>Course Quiz</h3>
+                    <p>No quizzes available for this course yet.</p>
+                  </>
+                ) : quizLoading ? (
+                  <div className="space-y-4 animate-pulse motion-reduce:animate-none" aria-busy="true" aria-label="Loading quiz">
+                    <div className="h-6 w-40 rounded bg-[var(--color-rule)]" />
+                    <div className="h-4 w-3/4 rounded bg-[var(--color-rule)]" />
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      <div className="h-11 rounded-lg bg-[var(--color-rule)]" />
+                      <div className="h-11 rounded-lg bg-[var(--color-rule)]" />
+                      <div className="h-11 rounded-lg bg-[var(--color-rule)]" />
+                      <div className="h-11 rounded-lg bg-[var(--color-rule)]" />
+                    </div>
+                  </div>
+                ) : !canAccessActiveQuiz ? (
+                  <>
+                    <h3>{activeQuizMeta?.title ?? 'Course Quiz'}</h3>
+                    <p>Enroll in {subject.name} to unlock this quiz.</p>
+                  </>
+                ) : quizQuestions.length === 0 ? (
+                  <>
+                    <h3>{activeQuizMeta?.title ?? 'Course Quiz'}</h3>
+                    <p>No questions added to {activeQuizMeta?.title ?? 'this quiz'} yet.</p>
+                  </>
+                ) : (
+                  <div className="space-y-5">
+                    {/* Top bar matching reference: Quiz / Score pills on left, Finish Quiz / Retake Quiz on right */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 pb-2">
+                      <div className="inline-flex items-center gap-1.5" role="tablist" aria-label="Quiz view">
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={quizView === 'quiz'}
+                          onClick={() => setQuizView('quiz')}
+                          className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-lms-green-border)] ${
+                            quizView === 'quiz'
+                              ? 'bg-[var(--color-lms-green)] text-[var(--color-lms-green-ink)]'
+                              : 'text-[var(--color-ink)] opacity-75 hover:opacity-100'
+                          }`}
+                        >
+                          Quiz
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={quizView === 'score'}
+                          onClick={() => setQuizView('score')}
+                          className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-lms-green-border)] ${
+                            quizView === 'score'
+                              ? 'bg-[var(--color-lms-green)] text-[var(--color-lms-green-ink)]'
+                              : 'text-[var(--color-ink)] opacity-75 hover:opacity-100'
+                          }`}
+                        >
+                          Score
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-3">
+                        <span className="text-xs font-medium text-[var(--color-muted)] num">
+                          {Object.keys(answers).length} / {quizQuestions.length} answered
+                        </span>
+                        {submitted ? (
+                          <button
+                            type="button"
+                            className="rounded-lg border border-[var(--color-rule-2)] bg-transparent px-3.5 py-1.5 text-xs font-semibold text-[var(--color-ink)] transition-colors hover:border-[var(--color-lms-green-border)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-lms-green-border)]"
+                            onClick={() => {
+                              setAnswers({});
+                              setSubmitted(false);
+                              setQuizView('quiz');
+                            }}
+                          >
+                            Retake Quiz
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="rounded-lg border border-[var(--color-rule-2)] bg-transparent px-3.5 py-1.5 text-xs font-semibold text-[var(--color-ink)] transition-colors hover:border-[var(--color-lms-green-border)] hover:bg-[var(--color-lms-green)] hover:text-[var(--color-lms-green-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-lms-green-border)]"
+                            onClick={() => {
+                              setSubmitted(true);
+                              setQuizView('score');
+                            }}
+                          >
+                            Finish Quiz
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {quizView === 'score' ? (
+                      <div className="space-y-4">
+                        <div className="border-b border-[var(--color-rule)] pb-4">
+                          <p className="text-xs font-medium text-[var(--color-muted)]">
+                            {activeQuizMeta?.title ?? 'Quiz'} Result
+                          </p>
+                          {submitted ? (
+                            <div className="mt-2 flex flex-wrap items-baseline justify-between gap-2">
+                              <strong className="text-2xl font-bold text-[var(--color-ink)] num">
+                                {scoreCount} / {quizQuestions.length} Correct
+                              </strong>
+                              <span className="text-sm font-semibold text-[var(--color-check)] num">
+                                {Math.round((scoreCount / Math.max(1, quizQuestions.length)) * 100)}%
+                              </span>
+                            </div>
+                          ) : (
+                            <p className="mt-2 text-sm text-[var(--color-muted)]">
+                              Select your answers in the Quiz tab and click <strong>Finish Quiz</strong> to see your score.
+                            </p>
+                          )}
+                        </div>
+
+                        {submitted ? (
+                          <div className="space-y-4">
+                            {quizQuestions.map((q, qi) => {
+                              const pickedIdx = answers[q.id];
+                              const isCorrect = pickedIdx === q.correctIndex;
+                              return (
+                                <div
+                                  key={q.id}
+                                  className="border-b border-[var(--color-rule)] pb-4 last:border-b-0"
+                                >
+                                  <div className="flex items-start justify-between gap-3">
+                                    <p className="text-sm font-semibold text-[var(--color-ink)]">
+                                      {qi + 1}. {decodeHtmlEntities(q.prompt)}
+                                    </p>
+                                    <span
+                                      className={`shrink-0 rounded-md px-2 py-0.5 text-xs font-semibold ${
+                                        isCorrect
+                                          ? 'bg-[var(--color-lms-green)] text-[var(--color-lms-green-ink)]'
+                                          : 'bg-red-500/15 text-[var(--color-accent)]'
+                                      }`}
+                                    >
+                                      {isCorrect ? 'Correct' : 'Incorrect'}
+                                    </span>
+                                  </div>
+                                  <p className="mt-2 text-xs text-[var(--color-muted)]">
+                                    Your answer:{' '}
+                                    <strong className="text-[var(--color-ink)]">
+                                      {pickedIdx !== undefined
+                                        ? `${OPTION_LETTERS[pickedIdx] ?? ''}. ${decodeHtmlEntities(q.options[pickedIdx] ?? '')}`
+                                        : 'Not answered'}
+                                    </strong>
+                                    {!isCorrect ? (
+                                      <>
+                                        {' · '}Correct:{' '}
+                                        <strong className="text-[var(--color-check)]">
+                                          {`${OPTION_LETTERS[q.correctIndex] ?? ''}. ${decodeHtmlEntities(q.options[q.correctIndex] ?? '')}`}
+                                        </strong>
+                                      </>
+                                    ) : null}
+                                  </p>
+                                  {q.explanation ? (
+                                    <p className="mt-2 text-xs text-[var(--color-muted)]">
+                                      {decodeHtmlEntities(q.explanation)}
+                                    </p>
+                                  ) : null}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <div className="space-y-5">
+                        <div>
+                          <h3 className="text-sm font-semibold text-[var(--color-ink)]">
+                            {activeQuizMeta?.title ?? 'Instruction'}
+                          </h3>
+                          <p className="mt-0.5 text-xs text-[var(--color-muted)]">
+                            Choose the correct option for each question, then click Finish Quiz.
+                          </p>
+                        </div>
+
+                        <div className="space-y-6">
+                          {quizQuestions.map((q, qi) => (
+                            <div
+                              key={q.id}
+                              className="border-b border-[var(--color-rule)] pb-5 last:border-b-0"
+                            >
+                              <p className="text-sm font-semibold text-[var(--color-ink)]">
+                                {qi + 1}. {decodeHtmlEntities(q.prompt)}
+                              </p>
+                              <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                                {q.options.map((opt, oi) => {
+                                  const picked = answers[q.id] === oi;
+                                  const isRight = submitted && oi === q.correctIndex;
+                                  const isWrong = submitted && picked && oi !== q.correctIndex;
+                                  const letter = OPTION_LETTERS[oi] ?? String(oi + 1);
+                                  return (
+                                    <button
+                                      key={`${q.id}-${oi}`}
+                                      type="button"
+                                      aria-pressed={picked}
+                                      onClick={() =>
+                                        !submitted &&
+                                        setAnswers((prev) => ({ ...prev, [q.id]: oi }))
+                                      }
+                                      className={`flex items-center gap-3 rounded-lg border px-3.5 py-2.5 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-lms-green-border)] ${
+                                        isRight
+                                          ? 'border-[var(--color-lms-green-border)] bg-[var(--color-lms-green)] text-[var(--color-lms-green-ink)]'
+                                          : isWrong
+                                            ? 'border-[var(--color-accent)] bg-red-500/15 text-[var(--color-ink)]'
+                                            : picked
+                                              ? 'border-[var(--color-lms-green-border)] bg-[var(--color-lms-green)] text-[var(--color-lms-green-ink)]'
+                                              : 'border-[var(--color-rule-2)] bg-transparent text-[var(--color-ink)] hover:border-[var(--color-lms-green-border)]'
+                                      }`}
+                                    >
+                                      <span
+                                        className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded border text-xs font-semibold ${
+                                          picked || isRight
+                                            ? 'border-[var(--color-lms-green-border)] bg-transparent text-[var(--color-lms-green-ink)]'
+                                            : 'border-[var(--color-rule-2)] bg-transparent text-[var(--color-muted)]'
+                                        }`}
+                                      >
+                                        {letter}
+                                      </span>
+                                      <span className="leading-snug">{decodeHtmlEntities(opt)}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             ) : null}
 
@@ -405,26 +869,50 @@ export function CoursePlayer({ subject, initialLessonId }: { subject: Subject; i
           </div>
         </div>
 
-        <aside className="learn-sidebar" aria-label="Course lessons">
+        <aside className="learn-sidebar" aria-label="Lesson plan">
           <div className="learn-sidebar-head">
-            <strong>Course Curriculum</strong>
-            <span className="num">{lessons.length} lessons</span>
+            <strong>Lesson Plan</strong>
+            <span className="num">{lessons.length} items</span>
           </div>
           <ol className="learn-lesson-list">
             {lessons.map((lesson) => {
               const isCurrent = lesson.id === activeLesson?.id;
               const isDone = completedIds.includes(lesson.id);
+              const meta = backendLessons?.find((l) => l.id === lesson.id);
+              const isQuizItem = meta?.postType === 'stm-quizzes';
+              const isLocked = !hasActiveSubscription && !lesson.isFreePreview;
               return (
                 <li key={lesson.id}>
                   <button
                     type="button"
                     className={`learn-lesson-btn${isCurrent ? ' is-current' : ''}${isDone ? ' is-done' : ''}`}
-                    onClick={() => setActiveId(lesson.id)}
+                    onClick={() => {
+                      setActiveId(lesson.id);
+                      if (isQuizItem) {
+                        if (selectedQuizId !== lesson.id) {
+                          setAnswers({});
+                          setSubmitted(false);
+                          setQuizView('quiz');
+                        }
+                        setSelectedQuizId(lesson.id);
+                        setToolTab('quiz');
+                      } else {
+                        setToolTab('video');
+                      }
+                    }}
                   >
                     <span className="num">{lesson.number}</span>
                     <span className="learn-lesson-title">{lesson.title}</span>
-                    <span className="learn-lesson-dur">
-                      {!hasActiveSubscription && !lesson.isFreePreview ? 'Locked' : lesson.duration}
+                    <span
+                      className={`rounded-md px-2.5 py-1 text-[11px] font-semibold ${
+                        isLocked
+                          ? 'border border-[var(--color-rule)] text-[var(--color-muted)]'
+                          : isCurrent
+                            ? 'bg-[var(--color-lms-green)] text-[var(--color-lms-green-ink)]'
+                            : 'bg-[var(--color-lms-green)]/70 text-[var(--color-lms-green-ink)]'
+                      }`}
+                    >
+                      {isLocked ? 'Locked' : isQuizItem ? 'Quiz' : isCurrent ? 'Playing' : 'Play'}
                     </span>
                   </button>
                 </li>

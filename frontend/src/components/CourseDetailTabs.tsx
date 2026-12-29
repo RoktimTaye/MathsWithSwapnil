@@ -5,11 +5,18 @@ import { useRef, useState, type KeyboardEvent } from 'react';
 import { ChevronDown, ChevronUp, Heart, PlayCircle, Share2, Check } from 'lucide-react';
 import { adreBenefits, adreIncludes, adreLessons } from '@/content/adre-lessons';
 import type { Subject } from '@/content/site';
+import type { BackendLesson } from '@/lib/api';
 
 const DETAIL_TABS = ['description', 'curriculum'] as const;
 type DetailTab = (typeof DETAIL_TABS)[number];
 
-export function CourseDetailTabs({ subject }: { subject: Subject }) {
+export function CourseDetailTabs({
+  subject,
+  backendLessons
+}: {
+  subject: Subject;
+  backendLessons?: BackendLesson[];
+}) {
   const [tab, setTab] = useState<DetailTab>('description');
   const tabRefs = useRef<Record<DetailTab, HTMLButtonElement | null>>({
     description: null,
@@ -19,15 +26,24 @@ export function CourseDetailTabs({ subject }: { subject: Subject }) {
   const [wishlisted, setWishlisted] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  const lessons = subject.slug === 'adre'
-    ? adreLessons
-    : subject.modules.map((title, idx) => ({
-        id: `${subject.slug}-${idx + 1}`,
-        number: idx + 1,
-        title,
-        duration: 'Video lesson',
-        isFreePreview: idx === 0
-      }));
+  const lessons =
+    backendLessons !== undefined
+      ? backendLessons.map((l, idx) => ({
+          id: l.id,
+          number: idx + 1,
+          title: l.title,
+          duration: l.durationLabel || (l.postType === 'stm-quizzes' ? 'Quiz' : 'Video lesson'),
+          isFreePreview: l.isFreePreview
+        }))
+      : subject.slug === 'adre'
+        ? adreLessons
+        : subject.modules.map((title, idx) => ({
+            id: `${subject.slug}-${idx + 1}`,
+            number: idx + 1,
+            title,
+            duration: 'Video lesson',
+            isFreePreview: idx === 0
+          }));
 
   async function handleShare() {
     try {

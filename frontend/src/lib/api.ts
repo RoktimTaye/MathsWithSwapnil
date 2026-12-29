@@ -11,10 +11,57 @@ export type BackendCourse = {
   id: string;
   slug: string;
   title: string;
+  category?: string;
+  tag?: string;
+  format?: string;
+  shortDescription?: string;
+  description?: string | null;
+  instructor?: string;
   priceInr: number;
   originalPriceInr: number | null;
   validityDays?: number;
+  thumbnailUrl?: string | null;
+  isLive?: boolean;
+  viewsCount?: number;
+  lessonsCount?: number;
+  quizzesCount?: number;
   enrolled?: boolean;
+};
+
+export type BackendModule = {
+  id: string;
+  title: string;
+  sortOrder: number;
+};
+
+export type BackendLessonFile = {
+  id: string;
+  title: string;
+  url: string;
+};
+
+export type BackendQuizQuestion = {
+  id: string;
+  prompt: string;
+  options: string[];
+  correctIndex: number;
+  explanation?: string;
+};
+
+export type BackendLesson = {
+  id: string;
+  moduleId: string | null;
+  externalId: string | null;
+  title: string;
+  durationLabel: string | null;
+  sortOrder: number;
+  isFreePreview: boolean;
+  postType?: 'stm-lessons' | 'stm-quizzes';
+  videoProvider?: string | null;
+  videoRef?: string | null;
+  contentHtml?: string | null;
+  files?: BackendLessonFile[];
+  quizQuestions?: BackendQuizQuestion[];
 };
 
 export type RazorpayOrderResponse = {
@@ -91,8 +138,18 @@ export const authApi = {
 };
 
 export const coursesApi = {
+  list: () => apiFetch<{ courses: BackendCourse[] }>('/api/courses'),
   getBySlug: (slug: string) =>
-    apiFetch<{ course: BackendCourse; enrolled: boolean }>(`/api/courses/${encodeURIComponent(slug)}`)
+    apiFetch<{
+      course: BackendCourse;
+      enrolled: boolean;
+      modules?: BackendModule[];
+      lessons?: BackendLesson[];
+    }>(`/api/courses/${encodeURIComponent(slug)}`),
+  getLesson: (slug: string, lessonId: string) =>
+    apiFetch<{ lesson: BackendLesson }>(
+      `/api/courses/${encodeURIComponent(slug)}/lessons/${encodeURIComponent(lessonId)}`
+    )
 };
 
 export const paymentsApi = {

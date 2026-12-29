@@ -6,14 +6,16 @@ import { CourseDetailTabs } from '@/components/CourseDetailTabs';
 import { EnrollButton } from '@/components/EnrollButton';
 import { Motion } from '@/components/Motion';
 import { adreLessons } from '@/content/adre-lessons';
-import { getSubjectBySlug, subjects } from '@/content/site';
+import { getSubjectBySlug } from '@/content/site';
+import { fetchCourseDetailFromBackend, fetchCoursesFromBackend } from '@/lib/courses';
 import { buildPageMetadata, SITE_NAME, SITE_URL } from '@/lib/seo';
 
 export const dynamic = 'force-dynamic';
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
-  const subject = getSubjectBySlug(slug);
+  const detail = await fetchCourseDetailFromBackend(slug);
+  const subject = detail?.subject ?? getSubjectBySlug(slug);
   if (!subject) {
     return buildPageMetadata({
       title: 'Course Not Found',
@@ -30,21 +32,22 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   });
 }
 
-function ArrowRight() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
 export default async function CourseDetailPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const subject = getSubjectBySlug(slug);
+  const [detail, allCourses] = await Promise.all([
+    fetchCourseDetailFromBackend(slug),
+    fetchCoursesFromBackend()
+  ]);
+  const subject = detail?.subject ?? getSubjectBySlug(slug);
   if (!subject) notFound();
 
-  const otherCourses = subjects.filter((s) => s.slug !== subject.slug);
-  const lessonCount = subject.slug === 'adre' ? adreLessons.length : subject.modules.length;
+  const otherCourses = allCourses.filter((s) => s.slug !== subject.slug);
+  const lessonCount =
+    detail !== null
+      ? detail.lessons.length
+      : subject.slug === 'adre'
+        ? adreLessons.length
+        : subject.modules.length;
   const courseJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Course',
@@ -111,10 +114,6 @@ export default async function CourseDetailPage({ params }: { params: Promise<{ s
                   courseName={subject.name}
                   priceInr={subject.price}
                 />
-                <Link href={`/learn/${subject.slug}`} className="button button-outline">
-                  <span>Open Course Player</span>
-                  <ArrowRight />
-                </Link>
               </div>
             </div>
 
@@ -132,7 +131,7 @@ export default async function CourseDetailPage({ params }: { params: Promise<{ s
 
         <section className="shery-section shery-section-dark2">
           <div className="container">
-            <CourseDetailTabs subject={subject} />
+            <CourseDetailTabs subject={subject} backendLessons={detail?.lessons} />
           </div>
         </section>
 

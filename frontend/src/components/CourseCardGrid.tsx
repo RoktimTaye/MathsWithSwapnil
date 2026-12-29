@@ -2,8 +2,10 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
-import { subjects } from '@/content/site';
+import { useEffect, useMemo, useState } from 'react';
+import { subjects, type Subject } from '@/content/site';
+import { coursesApi } from '@/lib/api';
+import { mapBackendCourseToSubject } from '@/lib/courses';
 
 type SortKey = 'newest' | 'oldest' | 'price-high' | 'price-low' | 'most-viewed';
 
@@ -42,11 +44,37 @@ function EyeIcon() {
   );
 }
 
-export function CourseCardGrid() {
+export function CourseCardGrid({ initialCourses }: { initialCourses?: Subject[] }) {
   const [sort, setSort] = useState<SortKey>('newest');
+  const [courses, setCourses] = useState<Subject[]>(
+    initialCourses && initialCourses.length > 0 ? initialCourses : [...subjects]
+  );
+  const [loaded, setLoaded] = useState(
+    Boolean(initialCourses && initialCourses.length > 0) || subjects.length > 0
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    coursesApi
+      .list()
+      .then((res) => {
+        if (cancelled) return;
+        const mapped = (res.courses ?? []).map((c, idx) => mapBackendCourseToSubject(c, idx));
+        setCourses(mapped);
+      })
+      .catch(() => {
+        // Keep initialCourses / static fallback if backend is unreachable
+      })
+      .finally(() => {
+        if (!cancelled) setLoaded(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const sortedSubjects = useMemo(() => {
-    const list = [...subjects];
+    const list = [...courses];
     switch (sort) {
       case 'oldest':
         return list.sort((a, b) => a.order - b.order);
@@ -60,7 +88,7 @@ export function CourseCardGrid() {
       default:
         return list.sort((a, b) => b.order - a.order);
     }
-  }, [sort]);
+  }, [courses, sort]);
 
   return (
     <div>
@@ -78,19 +106,41 @@ export function CourseCardGrid() {
         ))}
       </div>
 
-      {sortedSubjects.length === 0 ? (
+      {!loaded ? (
+        <div
+          className="shery-course-grid is-single animate-pulse motion-reduce:animate-none"
+          aria-busy="true"
+          aria-label="Loading courses"
+        >
+          <div className="shery-course-card">
+            <div className="shery-course-media bg-[var(--color-rule)]" />
+            <div className="shery-course-body">
+              <div className="h-5 w-2/3 rounded bg-[var(--color-rule)]" />
+              <div className="h-3.5 w-1/2 rounded bg-[var(--color-rule)]" />
+              <div className="h-8 w-full rounded bg-[var(--color-rule)]" />
+              <div className="flex items-center justify-between pt-2">
+                <div className="h-6 w-24 rounded bg-[var(--color-rule)]" />
+                <div className="h-8 w-24 rounded-full bg-[var(--color-rule)]" />
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : sortedSubjects.length === 0 ? (
         <div className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface-card)] px-6 py-10 text-center">
           <p className="text-sm font-medium text-[var(--color-ink)]">
             No courses published yet.
           </p>
           <p className="mt-1 text-xs text-[var(--color-muted)]">
-            Courses added from WordPress will appear here automatically.
+            New courses will appear here soon.
           </p>
         </div>
       ) : (
         <div className={`shery-course-grid${sortedSubjects.length === 1 ? ' is-single' : ''}`} data-story-step>
         {sortedSubjects.map((subject) => {
-          const discount = Math.round(((subject.originalPrice - subject.price) / subject.originalPrice) * 100);
+          const discount =
+            subject.originalPrice > subject.price && subject.originalPrice > 0
+              ? Math.round(((subject.originalPrice - subject.price) / subject.originalPrice) * 100)
+              : 0;
           return (
             <Link
               className="shery-course-card"
@@ -118,7 +168,11 @@ export function CourseCardGrid() {
                 <span className="shery-course-arrow" aria-hidden="true">
                   <ArrowIcon />
                 </span>
-                <span className="shery-course-badge">{subject.category} · {subject.tag}</span>
+                <span className="shery-course-badge">
+                  {subject.category === subject.tag
+                    ? subject.category
+                    : `${subject.category} · ${subject.tag}`}
+                </span>
               </div>
 
               <div className="shery-course-body">
@@ -142,9 +196,11 @@ export function CourseCardGrid() {
 
                 <div className="shery-course-footer">
                   <div className="shery-course-price-block num">
-                    <span className="price-original">₹{subject.originalPrice}</span>
+                    {discount > 0 ? (
+                      <span className="price-original">₹{subject.originalPrice}</span>
+                    ) : null}
                     <strong className="price-current">₹{subject.price}</strong>
-                    <span className="price-off">{discount}% OFF</span>
+                    {discount > 0 ? <span className="price-off">{discount}% OFF</span> : null}
                   </div>
                   <span className="shery-course-cta">View Course</span>
                 </div>

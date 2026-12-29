@@ -8,9 +8,9 @@ import { AnimatedThemeToggler } from '@/components/ui/animated-theme-toggler';
 import { CourseChatPanel } from '@/components/ui/CourseChatPanel';
 import { LoaderThree } from '@/components/ui/loader';
 import { Sidebar, SidebarBody, SidebarButton, SidebarLink } from '@/components/ui/sidebar';
-import { adreLessons } from '@/content/adre-lessons';
-import { subjects } from '@/content/site';
-import { ApiError, authApi, type AuthUser } from '@/lib/api';
+import { subjects, type Subject } from '@/content/site';
+import { ApiError, authApi, coursesApi, type AuthUser, type BackendCourse } from '@/lib/api';
+import { mapBackendCourseToSubject } from '@/lib/courses';
 import { appendCourseMessage, createCourseMessage, deleteCourseMessage, editCourseMessage, loadCourseMessages, type CourseMessage } from '@/lib/course-messenger';
 
 type AdminTab = 'overview' | 'courses' | 'messages';
@@ -27,13 +27,17 @@ export function AdminDashboard() {
 
   const [tab, setTab] = useState<AdminTab>('overview');
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [selectedSlug, setSelectedSlug] = useState(subjects[0]?.slug ?? 'adre');
+  const [backendCourses, setBackendCourses] = useState<BackendCourse[]>([]);
+  const [adminCourses, setAdminCourses] = useState<Subject[]>([...subjects]);
+  const [selectedSlug, setSelectedSlug] = useState(subjects[0]?.slug ?? '');
   const [loadedThread, setLoadedThread] = useState<{ slug: string; list: CourseMessage[] } | null>(null);
   const [countsBySlug, setCountsBySlug] = useState<Record<string, number>>({});
   const [draftsBySlug, setDraftsBySlug] = useState<Record<string, string>>({});
   const [replyError, setReplyError] = useState('');
 
-  const selectedCourse = subjects.find((s) => s.slug === selectedSlug) ?? subjects[0];
+  const selectedCourse = adminCourses.find((s) => s.slug === selectedSlug) ?? adminCourses[0];
+  const primaryCourse = adminCourses[0];
+  const totalLectures = backendCourses.reduce((sum, c) => sum + (c.lessonsCount ?? 0), 0);
   const replyText = selectedCourse ? (draftsBySlug[selectedCourse.slug] ?? '') : '';
   const isThreadReady = Boolean(selectedCourse && loadedThread?.slug === selectedCourse.slug);
   const visibleMessages = isThreadReady && loadedThread ? loadedThread.list : [];
@@ -63,12 +67,42 @@ export function AdminDashboard() {
   }, []);
 
   useEffect(() => {
-    if (!unlocked || !selectedCourse) return;
+    if (!unlocked) return;
+    let cancelled = false;
+    coursesApi
+      .list()
+      .then((res) => {
+        if (cancelled) return;
+        const list = res.courses ?? [];
+        setBackendCourses(list);
+        const mapped = list.map((c, idx) => mapBackendCourseToSubject(c, idx));
+        setAdminCourses(mapped);
+        if (mapped.length > 0) {
+          setSelectedSlug((prev) =>
+            mapped.some((c) => c.slug === prev) ? prev : mapped[0].slug
+          );
+        }
+      })
+      .catch(() => {
+        // Keep current courses if backend is temporarily unreachable
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [unlocked]);
+
+  useEffect(() => {
+    if (!unlocked) return;
     let cancelled = false;
     const id = window.setTimeout(() => {
       if (cancelled) return;
+      if (!selectedCourse) {
+        setCountsBySlug({});
+        setLoadedThread(null);
+        return;
+      }
       const nextCounts: Record<string, number> = {};
-      for (const s of subjects) {
+      for (const s of adminCourses) {
         nextCounts[s.slug] = loadCourseMessages(s.slug, s.name).length;
       }
       setCountsBySlug(nextCounts);
@@ -79,7 +113,7 @@ export function AdminDashboard() {
       cancelled = true;
       window.clearTimeout(id);
     };
-  }, [unlocked, selectedCourse, tab]);
+  }, [unlocked, selectedCourse, adminCourses, tab]);
 
   async function handleUnlock(e: FormEvent) {
     e.preventDefault();
@@ -387,17 +421,17 @@ export function AdminDashboard() {
               <div className="adm-card">
                 <span className="adm-card-label">Active Course</span>
                 <div className="adm-kpi-inline num">
-                  <strong>{subjects[0] ? `₹${subjects[0].price}` : '—'}</strong>
-                  <span>{subjects[0] ? `/ ${subjects[0].students ?? 0} enrolled` : 'No active courses'}</span>
+                  <strong>{primaryCourse ? `₹${primaryCourse.price}` : '—'}</strong>
+                  <span>{primaryCourse ? `/ ${primaryCourse.students ?? 0} enrolled` : 'No active courses'}</span>
                 </div>
-                <p className="adm-empty-copy">{subjects[0]?.name ?? 'Seed courses from WordPress'}</p>
+                <p className="adm-empty-copy">{primaryCourse?.name ?? 'No courses published yet'}</p>
               </div>
 
               <div className="adm-card">
                 <span className="adm-card-label">Total Lectures</span>
                 <div className="adm-kpi-inline num">
-                  <strong>{subjects.length > 0 ? adreLessons.length : 0}</strong>
-                  <span>{subjects[0]?.name ?? 'WordPress sync'}</span>
+                  <strong>{totalLectures}</strong>
+                  <span>{primaryCourse?.name ?? 'Course curriculum'}</span>
                 </div>
                 <p className="adm-empty-copy">Recorded &amp; Live curriculum ready</p>
               </div>
@@ -406,7 +440,7 @@ export function AdminDashboard() {
                 <span className="adm-card-label">Course Messages</span>
                 <div className="adm-kpi-inline num">
                   <strong>{totalMessages}</strong>
-                  <span>across {subjects.length} course</span>
+                  <span>across {adminCourses.length} {adminCourses.length === 1 ? 'course' : 'courses'}</span>
                 </div>
                 <p className="adm-empty-copy">Student doubts &amp; replies</p>
               </div>
@@ -426,15 +460,15 @@ export function AdminDashboard() {
 
               <div className="adm-col">
                 <h2>Quick Links</h2>
-                <Link href="/courses/adre" className="adm-item-card">
+                <Link href={primaryCourse ? `/courses/${primaryCourse.slug}` : '/courses'} className="adm-item-card">
                   <span className="adm-tag is-dark">Public</span>
-                  <strong>ADRE Maths Course Page</strong>
+                  <strong>{primaryCourse ? `${primaryCourse.name} Page` : 'All Courses Page'}</strong>
                   <p>View public pricing, syllabus &amp; Razorpay checkout.</p>
                 </Link>
-                <Link href="/learn/adre" className="adm-item-card">
+                <Link href={primaryCourse ? `/learn/${primaryCourse.slug}` : '/courses'} className="adm-item-card">
                   <span className="adm-tag is-red">Player</span>
                   <strong>Course Player Preview</strong>
-                  <p>Check 52 lectures, notes, quiz &amp; student messenger.</p>
+                  <p>Check {totalLectures} lectures, notes, quiz &amp; student messenger.</p>
                 </Link>
               </div>
             </div>
@@ -443,14 +477,18 @@ export function AdminDashboard() {
 
         {tab === 'courses' ? (
           <div className="adm-list-grid">
-            {subjects.map((s) => (
-              <Link key={s.slug} href={`/courses/${s.slug}`} className="adm-item-card">
-                <span className="adm-tag is-red">{s.tag}</span>
-                <strong>{s.name}</strong>
-                <p>{s.detail}</p>
-                <small className="num">₹{s.price} (was ₹{s.originalPrice}) · {adreLessons.length} lectures</small>
-              </Link>
-            ))}
+            {adminCourses.map((s) => {
+              const raw = backendCourses.find((c) => c.slug === s.slug);
+              const count = raw?.lessonsCount ?? s.modules.length;
+              return (
+                <Link key={s.slug} href={`/courses/${s.slug}`} className="adm-item-card">
+                  <span className="adm-tag is-red">{s.tag}</span>
+                  <strong>{s.name}</strong>
+                  <p>{s.detail}</p>
+                  <small className="num">₹{s.price}{s.originalPrice > s.price ? ` (was ₹${s.originalPrice})` : ''} · {count} lectures</small>
+                </Link>
+              );
+            })}
           </div>
         ) : null}
 
@@ -461,7 +499,7 @@ export function AdminDashboard() {
                 Course Channels
               </div>
               <div className="divide-y divide-[var(--color-rule)]">
-                {subjects.map((s) => {
+                {adminCourses.map((s) => {
                   const count = countsBySlug[s.slug] ?? 0;
                   const active = selectedSlug === s.slug;
                   return (

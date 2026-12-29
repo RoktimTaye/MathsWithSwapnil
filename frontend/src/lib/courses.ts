@@ -1,0 +1,91 @@
+import type { Subject } from '@/content/site';
+import { API_URL, type BackendCourse, type BackendLesson, type BackendModule } from '@/lib/api';
+
+const FALLBACK_COURSE_IMAGE = '/images/course-adre-real.jpg';
+
+export function mapBackendCourseToSubject(
+  course: BackendCourse,
+  index = 0,
+  modules: BackendModule[] = [],
+  lessons: BackendLesson[] = []
+): Subject {
+  const originalPrice =
+    course.originalPriceInr && course.originalPriceInr > course.priceInr
+      ? course.originalPriceInr
+      : course.priceInr;
+
+  const moduleTitles =
+    lessons.length > 0
+      ? lessons.map((l) => l.title)
+      : modules.length > 0
+        ? modules.map((m) => m.title)
+        : ['Course Curriculum'];
+
+  const summary =
+    course.shortDescription?.trim() ||
+    `${course.lessonsCount ?? lessons.length} lessons by ${course.instructor || 'Swapnil Boruah'}`;
+
+  return {
+    slug: course.slug,
+    number: String(index + 1).padStart(2, '0'),
+    name: course.title,
+    category: course.category || 'Mathematics',
+    tag: course.tag || 'Course',
+    format: course.format || 'Video Course',
+    isLive: Boolean(course.isLive),
+    price: course.priceInr,
+    originalPrice,
+    students: undefined,
+    views: course.viewsCount ?? 0,
+    order: index + 1,
+    image: course.thumbnailUrl || FALLBACK_COURSE_IMAGE,
+    alt: `${course.title} — ${course.instructor || 'Swapnil Boruah'}`,
+    detail: summary,
+    focus: course.category || 'Mathematics',
+    overview: summary,
+    modules: moduleTitles
+  };
+}
+
+export async function fetchCoursesFromBackend(): Promise<Subject[]> {
+  try {
+    const res = await fetch(`${API_URL}/api/courses`, { cache: 'no-store' });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { courses?: BackendCourse[] };
+    return (data.courses ?? []).map((c, idx) => mapBackendCourseToSubject(c, idx));
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchCourseDetailFromBackend(slug: string): Promise<{
+  subject: Subject;
+  enrolled: boolean;
+  modules: BackendModule[];
+  lessons: BackendLesson[];
+  descriptionHtml: string | null;
+} | null> {
+  try {
+    const res = await fetch(`${API_URL}/api/courses/${encodeURIComponent(slug)}`, {
+      cache: 'no-store'
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      course: BackendCourse;
+      enrolled: boolean;
+      modules?: BackendModule[];
+      lessons?: BackendLesson[];
+    };
+    const modules = data.modules ?? [];
+    const lessons = data.lessons ?? [];
+    return {
+      subject: mapBackendCourseToSubject(data.course, 0, modules, lessons),
+      enrolled: Boolean(data.enrolled),
+      modules,
+      lessons,
+      descriptionHtml: data.course.description ?? null
+    };
+  } catch {
+    return null;
+  }
+}

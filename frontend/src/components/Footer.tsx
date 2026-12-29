@@ -42,7 +42,7 @@ export function Footer() {
               <h2>Courses</h2>
               <Link href={site.catalogue}>All courses</Link>
               <Link href={site.dashboard}>Student login</Link>
-              <Link href="/courses/adre">ADRE Track</Link>
+              <Link href="/courses/adre-maths-course">ADRE Track</Link>
               <Link href="/admin">Admin UI</Link>
             </div>
             <div>

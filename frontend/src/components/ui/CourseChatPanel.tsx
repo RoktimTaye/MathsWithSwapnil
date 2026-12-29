@@ -328,14 +328,14 @@ export function CourseChatPanel({
           </p>
         ) : null}
 
-        <form className="chat-form flex items-center gap-1.5 sm:gap-2" onSubmit={handleFormSubmit}>
+        <form className="chat-form flex min-w-0 w-full items-center gap-1.5 sm:gap-2" onSubmit={handleFormSubmit}>
           <button
             type="button"
             aria-label="Toggle emoji picker"
             aria-expanded={showEmojis}
             disabled={disabled}
             onClick={() => setShowEmojis((prev) => !prev)}
-            className="flex h-11 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--color-rule-2)] bg-[var(--color-paper)] text-muted-foreground transition-colors hover:border-[var(--color-accent)] hover:text-foreground disabled:opacity-50 sm:w-11"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--color-rule-2)] bg-[var(--color-paper)] text-muted-foreground transition-colors hover:border-[var(--color-accent)] hover:text-foreground disabled:opacity-50"
           >
             <Smile className="h-5 w-5" />
           </button>
@@ -346,7 +346,7 @@ export function CourseChatPanel({
             value={inputValue}
             onChange={(e) => onInputChange(e.target.value)}
             disabled={disabled}
-            className="min-h-[44px] min-w-0 flex-1 rounded-full border border-[var(--color-rule-2)] bg-[var(--color-paper)] px-3.5 text-sm text-foreground placeholder:text-muted-foreground focus:border-[var(--color-accent)] focus:outline-none focus-visible:outline-none sm:px-4"
+            className="min-h-[44px] min-w-0 flex-1 rounded-full border border-[var(--color-rule-2)] bg-[var(--color-paper)] px-3.5 text-base text-foreground placeholder:text-muted-foreground focus:border-[var(--color-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)] sm:px-4 sm:text-sm"
           />
 
           <FoldSend
@@ -356,7 +356,7 @@ export function CourseChatPanel({
             pendingLabel="Sending"
             successLabel="Sent"
             retryLabel="Retry"
-            width={118}
+            width={92}
             height={44}
             radius={15}
             foldDuration={480}

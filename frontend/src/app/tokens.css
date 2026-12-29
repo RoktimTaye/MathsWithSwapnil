@@ -55,6 +55,10 @@
   --color-collage-muted: #b0abb0;
   --color-collage-rule: #2c2c34;
   --color-check: #16a34a;
+  --color-lms-green: #adff2f;
+  --color-lms-green-border: #8cd91e;
+  --color-lms-green-ink: #0f1a03;
+  --color-lms-canvas: #ffffff;
   --color-cross: #ff0000;
   --color-focus: #121215;
   --color-header-blur: rgb(255 252 252 / 90%);
@@ -115,6 +119,10 @@ html.dark {
   --color-collage-muted: #555256;
   --color-collage-rule: #eadcdf;
   --color-check: #22c55e;
+  --color-lms-green: #adff2f;
+  --color-lms-green-border: #adff2f;
+  --color-lms-green-ink: #0a1202;
+  --color-lms-canvas: #000000;
   --color-cross: #ff0000;
   --color-focus: #faf7f7;
   --color-header-blur: rgb(10 10 12 / 86%);

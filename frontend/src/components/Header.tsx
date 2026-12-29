@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { AnimatedThemeToggler } from '@/components/ui/animated-theme-toggler';
+import { CurvedMenuDrawer } from '@/components/ui/curved-menu';
 import { navigation, site } from '@/content/site';
 
 function PhoneIcon() {
@@ -118,39 +119,37 @@ export function Header() {
         <div className="scroll-progress" aria-hidden="true" data-scroll-progress />
       </header>
 
-      <div id="site-menu" className="mobile-menu" role="dialog" aria-modal="true" aria-label="Main menu" hidden={!open} ref={menuRef}>
-        <div className="menu-top">
-          <span className="menu-brand-label">Maths With Swapnil</span>
-          <button type="button" onClick={() => { setOpen(false); triggerRef.current?.focus(); }}>
-            <span>Close</span>
-            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-              <path d="M5 5L15 15M15 5L5 15" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-            </svg>
-          </button>
-        </div>
-        <nav aria-label="Mobile navigation">
-          <Link href="/" onClick={() => setOpen(false)}>
-            <span>Home</span>
-            <small className="num">01</small>
-          </Link>
-          {navigation.map(({ label, href }, index) => (
-            <Link key={href} href={href} onClick={() => setOpen(false)}>
-              <span>{label}</span>
-              <small className="num">0{index + 2}</small>
+      <CurvedMenuDrawer
+        open={open}
+        onOpenChange={setOpen}
+        brandLabel="Maths With Swapnil"
+        triggerRef={triggerRef}
+        menuRef={menuRef}
+        navItems={[
+          { heading: 'Home', href: '/' },
+          ...navigation.map(({ label, href }) => ({ heading: label, href }))
+        ]}
+        footer={
+          <div className="flex flex-wrap items-center gap-6 text-sm font-semibold text-[var(--color-accent-ink)]">
+            <Link
+              href={site.dashboard}
+              onClick={() => setOpen(false)}
+              className="inline-flex items-center gap-1.5 hover:opacity-80"
+            >
+              <span>Student login</span>
+              <ArrowUpRight />
             </Link>
-          ))}
-        </nav>
-        <div className="menu-bottom">
-          <Link href={site.dashboard} onClick={() => setOpen(false)}>
-            <span>Student login</span>
-            <ArrowUpRight />
-          </Link>
-          <Link href={site.catalogue} onClick={() => setOpen(false)}>
-            <span>Course catalogue</span>
-            <ArrowUpRight />
-          </Link>
-        </div>
-      </div>
+            <Link
+              href={site.catalogue}
+              onClick={() => setOpen(false)}
+              className="inline-flex items-center gap-1.5 hover:opacity-80"
+            >
+              <span>Course catalogue</span>
+              <ArrowUpRight />
+            </Link>
+          </div>
+        }
+      />
     </>
   );
 }

@@ -7,6 +7,7 @@ import { Faq } from '@/components/Faq';
 import { Motion } from '@/components/Motion';
 import { TrackMarquee } from '@/components/TrackMarquee';
 import { CardSpotlight } from '@/components/ui/card-spotlight';
+import CaseStackScroll from '@/components/ui/case-stack-scroll';
 import { SonarGrid } from '@/components/ui/sonar-grid';
 import { site, whyChooseItems } from '@/content/site';
 import { DEFAULT_OG_IMAGE, SITE_NAME, SITE_URL } from '@/lib/seo';
@@ -311,6 +312,47 @@ export default function Home() {
               </Link>
             </div>
 
+            <div className="mobile-collage-stack">
+              <CaseStackScroll
+                height="440px"
+                tagline={['Concept first.', 'Built for Assam exams.']}
+                ctaLabel="Explore courses"
+                ctaHref="/courses"
+                countLabel="tracks"
+                cards={[
+                  {
+                    title: 'Meet Swapnil',
+                    category: 'Kharguli, Guwahati',
+                    image: '/images/swapnil-portrait.jpeg',
+                    href: '/about'
+                  },
+                  {
+                    title: 'Concept First',
+                    category: 'Why before formulas',
+                    href: '/approach'
+                  },
+                  {
+                    title: 'ADRE Track',
+                    category: 'Speed & accuracy',
+                    image: '/images/course-adre-real.jpg',
+                    href: '/courses/adre-maths-course'
+                  },
+                  {
+                    title: '52 Video Classes',
+                    category: 'Practice sets & mocks',
+                    image: '/images/course-assam-real.jpg',
+                    href: '/learn/adre-maths-course'
+                  },
+                  {
+                    title: 'Student Portal',
+                    category: 'Already enrolled?',
+                    image: '/images/swapnil-hero.png',
+                    href: site.dashboard
+                  }
+                ]}
+              />
+            </div>
+
             <div className="shery-collage-grid" data-story-step>
               <Link className="collage-tile tile-tall" href="/about" data-story-child>
                 <Image src="/images/swapnil-portrait.jpeg" alt="Swapnil teaching mathematics" fill sizes="(max-width: 768px) 100vw, 33vw" loading="eager" />
@@ -329,7 +371,7 @@ export default function Home() {
                 </div>
               </Link>
 
-              <Link className="collage-tile tile-media" href="/courses/adre" data-story-child>
+              <Link className="collage-tile tile-media" href="/courses/adre-maths-course" data-story-child>
                 <Image src="/images/course-adre-real.jpg" alt="Classroom session for ADRE exam" fill sizes="33vw" loading="eager" />
                 <span className="collage-arrow" aria-hidden="true"><ArrowUpRight /></span>
                 <div className="collage-label">
@@ -338,7 +380,7 @@ export default function Home() {
                 </div>
               </Link>
 
-              <Link className="collage-tile tile-media" href="/learn/adre" data-story-child>
+              <Link className="collage-tile tile-media" href="/learn/adre-maths-course" data-story-child>
                 <Image src="/images/course-assam-real.jpg" alt="Study books for Assam government exams" fill sizes="33vw" loading="eager" />
                 <span className="collage-arrow" aria-hidden="true"><ArrowUpRight /></span>
                 <div className="collage-label">

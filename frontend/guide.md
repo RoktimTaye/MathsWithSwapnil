@@ -1,103 +1,95 @@
-# Maths With Swapnil — Frontend Guide, WordPress Integration & Removing Cached Course Data
+# Maths With Swapnil — Frontend & Backend Integration + Live Deployment Guide
 
 This guide documents:
-1. **What changes were made in `frontend/`**
-2. **Where static / `localStorage` cached course data currently lives and how to remove it**
-3. **How to connect a WordPress backend (headless WordPress + LMS/WooCommerce + Razorpay) to this Next.js frontend**
+1. **What was built & changed in `dev-frontend` and `dev-backend`**
+2. **How WordPress MasterStudy LMS is connected (read-only over HTTPS)**
+3. **What remains in `localStorage` vs. Neon Postgres**
+4. **Step-by-step checklist for Live Deployment & Domain Cutover**
 
 ---
 
-## 1. Summary of Frontend Changes
+## 1. Summary of Changes (`dev-frontend` + `dev-backend`)
 
-### Design System, Theme & Navigation
-- **Tokens & Styles:** `src/app/tokens.css`, `src/app/base.css`, `src/app/globals.css` (crimson `#ff0000` brand palette, Day & Dark mode CSS variables, `html:not(.dark)` logo inversion).
-- **Day / Dark Mode Toggler:** `src/components/ui/animated-theme-toggler.tsx` integrated into `src/components/Header.tsx` with `localStorage.getItem('theme')` persistence in `src/app/layout.tsx`.
-- **Header & Footer:** `src/components/Header.tsx` and `src/components/Footer.tsx` (with `FluidType` in `src/components/ui/fluid-type.tsx`).
+### A. Backend (`dev-backend` — Node.js + Drizzle ORM + Neon Postgres)
+- **WordPress REST API Client (`backend/src/lib/wordpress.ts`):**
+  - Connects to WordPress MasterStudy LMS (`WP_API_URL`, `WP_API_USER`, `WP_API_APP_PASSWORD`) over HTTPS using Basic Auth with a WordPress Application Password (no MySQL port `3306` required; zero writes to WordPress).
+  - Fetches published courses (`/wp-json/masterstudy-lms/v2/all-courses`), course settings/thumbnails (`/courses/:id/settings`), curriculum sections & materials (`/courses/:id/curriculum`), lesson details/videos/notes/PDFs (`/lessons/:id`), and quizzes (`/quizzes/:id`) with a 60-second in-memory cache.
+  - Decodes math HTML entities (`&minus;`, `&times;`, `&divide;`, `&plusmn;`, etc.) cleanly.
+- **Neon Postgres (`backend/src/db/schema.ts`):**
+  - Stores app/user tables: `profiles`, `sessions`, `orders`, `payments`, `enrollments`, `course_messages`, `contact_submissions`, `webhook_events`, `audit_log`, `questions`, `attempts`, and `password_reset_tokens`.
+  - Cross-system WordPress IDs (`course_id`, `order_id`, `quiz_id`) are stored as `text`.
+- **Auth & Payments (`backend/src/lib/auth.ts`, `backend/src/routes/auth.ts`, `backend/src/routes/payments.ts`):**
+  - `HttpOnly` cookie sessions (`mws_session`) in Neon Postgres + server-side RBAC (`student` / `admin`).
+  - Razorpay Orders API (`POST /api/payments/create-order`), HMAC-SHA256 verification (`POST /api/payments/verify`), idempotent webhooks (`POST /api/webhooks/razorpay`), and 30-day access checks (`GET /api/subscription/status`).
 
-### Landing Page (`src/app/page.tsx`) & Approach (`src/app/approach/page.tsx`)
-- **Hero & Introduction Deck:** `SonarGrid` (`src/components/ui/sonar-grid.tsx`) + separate `.shery-deck-stat`, `.shery-deck-banner`, and `.shery-deck-media-wrap` cards (`Explore Courses` pill contrast fixed for both Day & Dark mode).
-- **Crossed Infinite Ribbon:** `src/components/TrackMarquee.tsx` using `src/components/ui/infinite-ribbon.tsx` (single `#ff0000` crimson color, edge-to-edge `120vw` full-bleed wrappers, slow `78s` / `86s` scroll).
-- **Comparison Section:** `src/components/ComparisonStepStack.tsx` using `src/components/ui/step-stack.tsx` (3D curling deck replacing the static comparison grid).
-- **Approach Cards:** `src/components/ui/gradient-card-showcase.tsx` (`SkewCards` with `#121215` CTA text contrast fix) wired into `src/app/approach/page.tsx`.
-
-### Courses, Player, Auth & Admin
-- **Course Catalogue & Detail:** `src/components/CourseCardGrid.tsx`, `src/app/courses/page.tsx`, `src/app/courses/[slug]/page.tsx`, `src/components/CourseDetailTabs.tsx`, `src/components/EnrollButton.tsx`.
-- **Course Player & Messenger:** `src/components/CoursePlayer.tsx`, `src/app/learn/[slug]/page.tsx`, `src/components/ui/CourseChatPanel.tsx`, `src/components/ui/FoldSend.tsx`, `src/components/ui/scroll-area.tsx`, `src/components/ui/avatar.tsx`, `src/lib/course-messenger.ts`.
-- **Student Auth:** `src/app/login/page.tsx`, `src/components/LoginPortal.tsx`, `src/components/ui/sign-up.tsx`.
-- **Admin Dashboard:** `src/app/adminswapnil/page.tsx` and `src/components/AdminDashboard.tsx` (server-verified admin session via `authApi.me()` / `authApi.login()` + course/student/messenger preview).
-- **API Client:** `src/lib/api.ts` (`API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'`, `credentials: 'include'`, `cache: 'no-store'`).
-- **SEO:** `src/app/sitemap.ts`, `src/app/robots.ts`, `src/lib/seo.ts`.
-
----
-
-## 2. Where Cached / Hardcoded Course Data Lives (What to Remove)
-
-Currently, the frontend has **no live CMS/WordPress connection** for course content and uses two kinds of temporary data:
-
-### A. Static Hardcoded Course & Lesson Data
-1. **`src/content/site.ts`**
-   - `subjects`: Hardcoded course catalog (`ADRE Maths Course`, `slug: 'adre'`, `price: 499`, `originalPrice: 699`, `students: 84`, `views: 410`, `modules`).
-   - Used by: `CourseCardGrid.tsx`, `src/app/courses/page.tsx`, `src/app/courses/[slug]/page.tsx`, `src/app/learn/[slug]/page.tsx`, `AdminDashboard.tsx`, `src/app/sitemap.ts`.
-2. **`src/content/adre-lessons.ts`**
-   - `adreLessons`: 52 hardcoded ADRE Basic Mathematics lessons (`id`, `number`, `title`, `duration`, `isFreePreview`).
-   - Used by: `src/app/courses/[slug]/page.tsx`, `src/app/learn/[slug]/page.tsx`, `CoursePlayer.tsx`.
-
-### B. Browser `localStorage` Cache
-1. **`src/components/CoursePlayer.tsx`**
-   - `localStorage.getItem(progressKey)` / `localStorage.setItem(progressKey, ...)` stores completed lesson IDs locally in the browser instead of a database.
-2. **`src/lib/course-messenger.ts`**
-   - Stores student–admin course messages (`getCourseMessengerStorageKey(slug)`) and a cross-tab lock key in `localStorage`.
-3. **Keep `localStorage` ONLY for theme preference:**
-   - `src/app/layout.tsx` and `src/components/ui/animated-theme-toggler.tsx` use `localStorage.getItem('theme')` — keep this for Day/Dark mode.
-
-### C. Removing Next.js Build / Fetch Caching
-- `src/lib/api.ts` already sets `cache: 'no-store'` on `apiFetch`.
-- `src/app/courses/[slug]/page.tsx` currently uses `generateStaticParams` (SSG). When moving to live WordPress courses, switch it to dynamic rendering (`export const dynamic = 'force-dynamic';`) or on-demand ISR (`revalidate`) so price, syllabus, and new courses update immediately without a rebuild or stale cache.
+### B. Frontend (`dev-frontend` — Next.js 16.4.5 + React 19 + Tailwind CSS v4)
+- **Live Course Data (`src/lib/api.ts`, `src/lib/courses.ts`):**
+  - `coursesApi.list()`, `coursesApi.getBySlug(slug)`, and `coursesApi.getLesson(slug, lessonId)` fetch live WordPress course data via the backend (`credentials: 'include'`, `cache: 'no-store'`).
+  - `src/content/site.ts` has `subjects = []` (no hardcoded course catalog); `CourseCardGrid.tsx`, `app/courses/[slug]/page.tsx`, `app/learn/[slug]/page.tsx`, `LoginPortal.tsx`, and `AdminDashboard.tsx` all read live courses from the backend.
+- **Course Detail & Enrollment (`src/app/courses/[slug]/page.tsx`, `src/components/EnrollButton.tsx`):**
+  - Shows **Enroll Now** when not enrolled (no un-enrolled player bypass button) and **Go to Course** + remaining days when enrolled.
+- **Course Player (`src/components/CoursePlayer.tsx`):**
+  - Borderless 2-column LMS workspace on pure white (`#ffffff`) in Day mode and pure black (`#000000`) in Dark mode with `#adff2f` LMS green tokens in `src/app/tokens.css`.
+  - Top workspace tabs: **Video Lesson** (YouTube embeds + `"No video in this section"` fallback), **Notes PDF** (WordPress lesson notes & attached PDFs), **Practice Quiz** (`Quiz | Score` toggle, `Finish Quiz`, `A`–`D` 2×2 option cards, score review), and **Course Messenger** (`CourseChatPanel` + `FoldSend`).
+  - Right sidebar: **Lesson Plan** with `Play` / `Playing` / `Quiz` / `Locked` status pills.
+- **Admin Dashboard (`src/components/AdminDashboard.tsx`, `src/app/adminswapnil/page.tsx`):**
+  - Protected by server-verified `admin` role (`authApi.me()` / `authApi.login()`) and wired to live WordPress courses, lecture counts, and course messenger channels.
+- **Image & Redirect Config (`frontend/next.config.ts`):**
+  - `images: { unoptimized: true }` for direct browser loading of WordPress media (`wp-content/uploads/...`).
+  - `trailingSlash: false`, legacy WordPress 301 redirects, and security headers (`HSTS`, `CSP`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`).
 
 ---
 
-## 3. How to Link a WordPress Backend to This Frontend
+## 2. Current `localStorage` vs. Database State
 
-### Step 1: WordPress Setup (Headless)
-On your WordPress site (e.g. `https://cms.mathswithswapnil.com`):
-1. **Enable REST API / WPGraphQL** (WordPress REST API `/wp-json/` is built-in; optionally install **WPGraphQL**).
-2. **LMS / Course Plugin:** Use **Tutor LMS**, **LearnDash**, or **Custom Post Types + ACF** for `courses`, `modules`, `lessons`, `notes_pdf`, and `quizzes`.
-   - Expose course fields: `id`, `slug`, `title`, `priceInr`, `originalPriceInr`, `validityDays`, `image`, `modules`, `lessons` (with `videoProvider`: `'bunny' | 'youtube'`, `videoRef`, `isFreePreview`, `notesUrl`).
-3. **Authentication:**
-   - Install **JWT Authentication for WP-API** or configure **HttpOnly cookie auth** via a Next.js Route Handler (`/api/auth/*`) so JWT tokens are never exposed in `localStorage`.
-4. **Payments (Razorpay + WooCommerce or Custom WP Endpoint):**
-   - Use Razorpay for WooCommerce or a custom WordPress REST namespace (e.g. `/wp-json/mws/v1/payments/create-order` and `/wp-json/mws/v1/payments/verify`) that keeps `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET` strictly on the WordPress server.
+- **Keep in `localStorage`:** `theme` (`day` / `dark` mode preference in `src/app/layout.tsx` and `animated-theme-toggler.tsx`).
+- **Currently in `localStorage` (move to Neon Postgres APIs before production):**
+  1. Lesson completion checkboxes (`mws-progress-<slug>` in `src/components/CoursePlayer.tsx`)
+  2. Student ↔ Admin Course Messenger (`src/lib/course-messenger.ts`)
 
-### Step 2: Update Environment Variables (`frontend/.env.local`)
-Replace or point `NEXT_PUBLIC_API_URL` (and add a server-only secret if proxying through Next.js Route Handlers):
-```env
-NEXT_PUBLIC_API_URL=https://cms.mathswithswapnil.com
-# Optional server-side proxy secret (never prefix with NEXT_PUBLIC_)
-WP_API_URL=https://cms.mathswithswapnil.com
-```
+---
 
-### Step 3: Update `src/lib/api.ts`
-Map the existing typed helpers in `src/lib/api.ts` to your WordPress REST endpoints:
-- `coursesApi.list()` -> `GET /wp-json/mws/v1/courses` (with `cache: 'no-store'`)
-- `coursesApi.getBySlug(slug)` -> `GET /wp-json/mws/v1/courses/${slug}` (with `cache: 'no-store'`)
-- `authApi.login` / `register` / `me` / `logout` -> `/wp-json/mws/v1/auth/*` (or Next.js `/api/auth/*` proxy setting an `HttpOnly` cookie)
-- `paymentsApi.createOrder` / `verify` -> `/wp-json/mws/v1/payments/*`
-- `subscriptionApi.status()` -> `/wp-json/mws/v1/subscription/status`
-- Add `progressApi` (`GET`/`POST /wp-json/mws/v1/progress`) and `messengerApi` (`GET`/`POST`/`PATCH`/`DELETE /wp-json/mws/v1/messages`)
+## 3. Live Deployment Runbook (When Going Live)
 
-### Step 4: Replace Hardcoded & Cached Course Data in Components
-1. **`src/app/courses/page.tsx` & `src/components/CourseCardGrid.tsx`:**
-   - Fetch `courses` from `coursesApi.list()` instead of importing `subjects` from `src/content/site.ts`.
-2. **`src/app/courses/[slug]/page.tsx`:**
-   - Add `export const dynamic = 'force-dynamic';` (remove `generateStaticParams` or disable static course caching).
-   - Fetch course details and syllabus from `coursesApi.getBySlug(slug)` instead of `subjects` + `adreLessons`.
-3. **`src/app/learn/[slug]/page.tsx` & `src/components/CoursePlayer.tsx`:**
-   - Verify enrollment via `subscriptionApi.status()` on load; redirect to `/courses/[slug]` if not enrolled.
-   - Fetch lessons, video embed URLs (signed Bunny Stream tokens for paid lessons, YouTube for `isFreePreview`), and signed PDF URLs from WordPress instead of `src/content/adre-lessons.ts`.
-   - Replace `localStorage` completion tracking (`progressKey`) with `progressApi`.
-4. **`src/lib/course-messenger.ts` & `src/components/AdminDashboard.tsx`:**
-   - Replace `localStorage` reads/writes in `course-messenger.ts` with `messengerApi` calls to WordPress.
-   - Protect `/adminswapnil` (`src/components/AdminDashboard.tsx`) with real WordPress `admin` role checks (`authApi.me()`) instead of any temporary client-side password gate (rotate any previously used temporary passcode outside documentation).
-5. **Clean up unused static files once migrated:**
-   - Remove `subjects` from `src/content/site.ts` (keep `site`, `navigation`, `faqs`, and marketing copy if needed, or move those to WordPress too) and delete `src/content/adre-lessons.ts`.
-   - Delete any `localStorage` keys for `mws_progress_*` and `mws_messenger_*` on login/logout so no stale course cache remains in the user's browser.
+### Step 1: Rotate Exposed Credentials & Back Up WordPress
+1. **Rotate WordPress MySQL user password** in cPanel → MySQL Databases (and update `wp-config.php` on WordPress).
+2. **Revoke & regenerate the WordPress Application Password** in WP Admin → Users → Profile → Application Passwords.
+3. Take a full offline `.wpress` backup of WordPress using **All-in-One WP Migration**.
+
+### Step 2: Keep WordPress on a Subdomain (Headless LMS)
+1. Move or alias your WordPress admin to **`https://cms.mathswithswapnil.com`** (so Swapnil can continue publishing courses, lessons, PDFs, and quizzes in MasterStudy without affecting the Next.js frontend on `mathswithswapnil.com`).
+2. Run a WordPress URL search-replace (e.g. `wp search-replace https://mathswithswapnil.com https://cms.mathswithswapnil.com`) before DNS cutover so stored `wp-content/uploads/` PDF, lesson, and image URLs resolve to `cms.mathswithswapnil.com`.
+3. Update `WP_API_URL=https://cms.mathswithswapnil.com` in your backend production environment.
+
+### Step 3: Deploy Backend (`dev-backend`)
+Deploy `backend/` to your Node host (e.g., Render / Railway / VPS) with:
+- Build command: `npm ci && npm run build`
+- Pre-deploy / schema setup (on an empty Neon database before accepting traffic): `npm run db:push` (or `npx drizzle-kit push`) using `DATABASE_URL` / `DATABASE_URL_UNPOOLED`
+- Start command: `npm start`
+- **Production Environment Variables (never commit to git):**
+  - `NODE_ENV=production`
+  - `PORT=4000`
+  - `CORS_ORIGIN=https://mathswithswapnil.com,https://www.mathswithswapnil.com` (or redirect `www` → apex in Vercel before API requests)
+  - `DATABASE_URL` (Neon production pooled URL) and `DATABASE_URL_UNPOOLED` (for migrations)
+  - `WP_API_URL=https://cms.mathswithswapnil.com`
+  - `WP_API_USER=<wp-admin-username>`
+  - `WP_API_APP_PASSWORD=<newly-rotated-app-password>`
+  - `RAZORPAY_KEY_ID=rzp_live_...`
+  - `RAZORPAY_KEY_SECRET=<live-secret>`
+  - `RAZORPAY_WEBHOOK_SECRET=<live-webhook-secret>`
+- Point Razorpay Dashboard Webhook URL to `https://api.mathswithswapnil.com/api/webhooks/razorpay` (using your live webhook secret).
+
+### Step 4: Deploy Frontend (`dev-frontend`)
+Deploy `frontend/` to Vercel (root directory: `frontend`) with:
+- **Production Environment Variables:**
+  - `NEXT_PUBLIC_API_URL=https://api.mathswithswapnil.com`
+  - `NEXT_PUBLIC_SITE_URL=https://mathswithswapnil.com`
+
+### Step 5: DNS Cutover & Post-Launch Verification
+1. Verify email DNS records (`MX`, `SPF`, `DKIM`, `DMARC`) are preserved before changing `A` / `CNAME` records.
+2. Point `mathswithswapnil.com` and `www.mathswithswapnil.com` to Vercel (with `www` redirecting to apex `https://mathswithswapnil.com` in Vercel Domains), and `api.mathswithswapnil.com` to your backend host.
+3. Verify live smoke checks:
+   - `GET https://api.mathswithswapnil.com/api/health` → `200 OK` (`db: connected`)
+   - `GET https://api.mathswithswapnil.com/api/courses` → returns published MasterStudy courses
+   - Test login, `/courses/[slug]`, Razorpay live checkout, and `/learn/[slug]` playback.
+4. Submit `https://mathswithswapnil.com/sitemap.xml` in Google Search Console.
