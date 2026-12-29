@@ -37,6 +37,14 @@ export async function getOptionalUser(req) {
         return null;
     const db = getDb(false);
     const now = new Date();
+    const sessionRows = await db
+        .select({ userId: sessions.userId })
+        .from(sessions)
+        .where(and(eq(sessions.tokenHash, hashToken(rawToken)), gt(sessions.expiresAt, now)))
+        .limit(1);
+    const session = sessionRows[0];
+    if (!session)
+        return null;
     const rows = await db
         .select({
         id: profiles.id,
@@ -44,9 +52,8 @@ export async function getOptionalUser(req) {
         fullName: profiles.fullName,
         role: profiles.role,
     })
-        .from(sessions)
-        .innerJoin(profiles, eq(sessions.userId, profiles.id))
-        .where(and(eq(sessions.tokenHash, hashToken(rawToken)), gt(sessions.expiresAt, now)))
+        .from(profiles)
+        .where(eq(profiles.id, session.userId))
         .limit(1);
     const user = rows[0];
     if (!user)

@@ -1,16 +1,17 @@
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb } from '../db/index.js';
-import { courses, enrollments, orders, payments, webhookEvents } from '../db/schema.js';
+import { enrollments, orders, payments, webhookEvents } from '../db/schema.js';
 import { getRazorpayConfig } from '../env.js';
 import { requireAuth } from '../lib/auth.js';
 import { HttpError, readJsonBody, readRawBody, sendJson } from '../lib/http.js';
-import { createRazorpayOrder, verifyPaymentSignature, verifyWebhookSignature, } from '../lib/razorpay.js';
+import { captureRazorpayPayment, createRazorpayOrder, fetchRazorpayPayment, verifyPaymentSignature, verifyWebhookSignature, } from '../lib/razorpay.js';
+import { getWpCourseById, listWpCourses } from '../lib/wordpress.js';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_VALIDITY_DAYS = 30;
 const WEBHOOK_MAX_BYTES = 256 * 1024; // 256 KB
 const createOrderSchema = z.object({
-    courseId: z.string().uuid(),
+    courseId: z.string().trim().min(1).max(64).regex(/^[a-zA-Z0-9_-]+$/),
 });
 const verifyPaymentSchema = z.object({
     razorpay_order_id: z.string().min(1).max(128),
@@ -53,12 +54,8 @@ async function captureAndExtendEnrollment(params) {
         return existingEnrollment[0].currentPeriodEnd;
     }
     await db.update(orders).set({ status: 'paid' }).where(eq(orders.id, params.orderId));
-    const courseRows = await db
-        .select({ validityDays: courses.validityDays })
-        .from(courses)
-        .where(eq(courses.id, params.courseId))
-        .limit(1);
-    const validityDays = courseRows[0]?.validityDays ?? DEFAULT_VALIDITY_DAYS;
+    const wpCourse = await getWpCourseById(params.courseId);
+    const validityDays = wpCourse?.validityDays ?? DEFAULT_VALIDITY_DAYS;
     const periodEnd = nextPeriodEnd(existingEnrollment[0]?.currentPeriodEnd ?? null, now, validityDays);
     if (existingEnrollment[0]) {
         await db
@@ -85,24 +82,23 @@ export async function handlePaymentsRoute(req, res, method, pathname) {
         if (!parsed.success) {
             throw new HttpError(400, 'Invalid courseId');
         }
-        const db = getDb(false);
-        const rows = await db
-            .select({
-            id: courses.id,
-            priceInr: courses.priceInr,
-            validityDays: courses.validityDays,
-            isPublished: courses.isPublished,
-        })
-            .from(courses)
-            .where(eq(courses.id, parsed.data.courseId))
-            .limit(1);
-        const course = rows[0];
-        if (!course || !course.isPublished) {
+        const course = await getWpCourseById(parsed.data.courseId);
+        if (!course) {
             throw new HttpError(404, 'Course not found');
         }
         const amountPaise = Math.round(course.priceInr * 100);
         if (amountPaise <= 0) {
             throw new HttpError(400, 'Course is not purchasable');
+        }
+        const db = getDb(false);
+        const activeEnrollment = await db
+            .select({ currentPeriodEnd: enrollments.currentPeriodEnd })
+            .from(enrollments)
+            .where(and(eq(enrollments.userId, user.id), eq(enrollments.courseId, course.id), eq(enrollments.status, 'active')))
+            .limit(1);
+        if (activeEnrollment[0]?.currentPeriodEnd &&
+            activeEnrollment[0].currentPeriodEnd.getTime() > Date.now()) {
+            throw new HttpError(409, 'You are already enrolled in this course');
         }
         const config = getRazorpayConfig();
         const receipt = `mws_${Date.now()}_${user.id.slice(0, 8)}`;
@@ -143,6 +139,9 @@ export async function handlePaymentsRoute(req, res, method, pathname) {
             id: orders.id,
             userId: orders.userId,
             courseId: orders.courseId,
+            amountPaise: orders.amountPaise,
+            currency: orders.currency,
+            status: orders.status,
         })
             .from(orders)
             .where(eq(orders.razorpayOrderId, razorpay_order_id))
@@ -156,17 +155,57 @@ export async function handlePaymentsRoute(req, res, method, pathname) {
         if (!valid) {
             throw new HttpError(400, 'Invalid payment signature');
         }
+        let paymentMethod = null;
+        let paidAtIso = new Date().toISOString();
+        if (order.status === 'paid') {
+            const existingPay = await db
+                .select({ method: payments.method, createdAt: payments.createdAt })
+                .from(payments)
+                .where(eq(payments.razorpayPaymentId, razorpay_payment_id))
+                .limit(1);
+            if (existingPay[0]) {
+                paymentMethod = existingPay[0].method ?? null;
+                paidAtIso = existingPay[0].createdAt.toISOString();
+            }
+        }
+        else {
+            let rzpPayment;
+            try {
+                rzpPayment = await fetchRazorpayPayment(config, razorpay_payment_id);
+            }
+            catch {
+                throw new HttpError(502, 'Unable to confirm payment status with Razorpay. Please retry.');
+            }
+            if (rzpPayment.status === 'authorized') {
+                try {
+                    rzpPayment = await captureRazorpayPayment(config, razorpay_payment_id, order.amountPaise, order.currency);
+                }
+                catch {
+                    throw new HttpError(402, 'Payment capture failed. Please retry verification.');
+                }
+            }
+            if (rzpPayment.status !== 'captured') {
+                throw new HttpError(402, 'Payment is not captured yet. Please wait or retry.');
+            }
+            paymentMethod = rzpPayment.method ?? null;
+            if (typeof rzpPayment.created_at === 'number' && rzpPayment.created_at > 0) {
+                paidAtIso = new Date(rzpPayment.created_at * 1000).toISOString();
+            }
+        }
         const currentPeriodEnd = await captureAndExtendEnrollment({
             orderId: order.id,
             userId: order.userId,
             courseId: order.courseId,
             razorpayPaymentId: razorpay_payment_id,
             razorpaySignature: razorpay_signature,
+            method: paymentMethod,
         });
         sendJson(res, 200, {
             verified: true,
             courseId: order.courseId,
             currentPeriodEnd: currentPeriodEnd.toISOString(),
+            paidAt: paidAtIso,
+            method: paymentMethod,
         });
         return true;
     }
@@ -259,23 +298,31 @@ export async function handlePaymentsRoute(req, res, method, pathname) {
         const rows = await db
             .select({
             courseId: enrollments.courseId,
-            courseTitle: courses.title,
-            courseSlug: courses.slug,
             status: enrollments.status,
             currentPeriodEnd: enrollments.currentPeriodEnd,
             enrolledAt: enrollments.enrolledAt,
         })
             .from(enrollments)
-            .innerJoin(courses, eq(enrollments.courseId, courses.id))
             .where(eq(enrollments.userId, user.id));
+        const courseIds = [...new Set(rows.map((r) => r.courseId))];
+        const courseMap = new Map();
+        if (courseIds.length > 0) {
+            const wpCourses = await listWpCourses();
+            for (const c of wpCourses) {
+                if (courseIds.includes(c.id)) {
+                    courseMap.set(c.id, { title: c.title, slug: c.slug });
+                }
+            }
+        }
         const subscriptions = rows.map((row) => {
+            const courseMeta = courseMap.get(row.courseId);
             const endMs = row.currentPeriodEnd?.getTime() ?? 0;
             const active = row.status === 'active' && endMs > now.getTime();
             const daysRemaining = active ? Math.ceil((endMs - now.getTime()) / (24 * 60 * 60 * 1000)) : 0;
             return {
                 courseId: row.courseId,
-                courseSlug: row.courseSlug,
-                courseTitle: row.courseTitle,
+                courseSlug: courseMeta?.slug ?? null,
+                courseTitle: courseMeta?.title ?? null,
                 status: row.status,
                 active,
                 currentPeriodEnd: row.currentPeriodEnd?.toISOString() ?? null,

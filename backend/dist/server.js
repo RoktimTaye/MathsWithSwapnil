@@ -5,7 +5,7 @@ import http from 'node:http';
 import { sql } from 'drizzle-orm';
 import { getDb } from './db/index.js';
 import { getReleaseInfo } from './env.js';
-import { HttpError, sendJson } from './lib/http.js';
+import { getCorsOrigin, HttpError, sendJson } from './lib/http.js';
 import { handleAuthRoute } from './routes/auth.js';
 import { handleContactRoute } from './routes/contact.js';
 import { handleCoursesRoute } from './routes/courses.js';
@@ -14,6 +14,8 @@ const PORT = Number(process.env.PORT || 4000);
 const server = http.createServer(async (req, res) => {
     const method = req.method || 'GET';
     const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    res.setHeader('Access-Control-Allow-Origin', getCorsOrigin(req));
+    res.setHeader('Vary', 'Origin');
     if (method === 'OPTIONS') {
         sendJson(res, 204, null);
         return;

@@ -8,6 +8,16 @@ export interface RazorpayOrderResponse {
   status: string;
 }
 
+export interface RazorpayPaymentEntity {
+  id: string;
+  order_id?: string;
+  amount?: number;
+  currency?: string;
+  status: string;
+  method?: string | null;
+  created_at?: number;
+}
+
 function safeEqualHex(expectedHex: string, providedHex: string): boolean {
   if (!providedHex || expectedHex.length !== providedHex.length) return false;
   const a = Buffer.from(expectedHex, 'hex');
@@ -76,5 +86,73 @@ export async function createRazorpayOrder(
     amount: data.amount,
     currency: data.currency,
     status: data.status ?? 'created',
+  };
+}
+
+export async function fetchRazorpayPayment(
+  config: RazorpayConfig,
+  paymentId: string
+): Promise<RazorpayPaymentEntity> {
+  const auth = Buffer.from(`${config.keyId}:${config.keySecret}`).toString('base64');
+  const res = await fetch(
+    `https://api.razorpay.com/v1/payments/${encodeURIComponent(paymentId)}`,
+    {
+      method: 'GET',
+      headers: { Authorization: `Basic ${auth}` },
+      signal: AbortSignal.timeout(10_000),
+    }
+  );
+  if (!res.ok) {
+    throw new Error(`Razorpay payment lookup failed with status ${res.status}`);
+  }
+  const data = (await res.json()) as Partial<RazorpayPaymentEntity>;
+  if (!data.id || !data.status) {
+    throw new Error('Invalid response from Razorpay payment lookup');
+  }
+  return {
+    id: data.id,
+    order_id: data.order_id,
+    amount: data.amount,
+    currency: data.currency,
+    status: data.status,
+    method: data.method ?? null,
+    created_at: data.created_at,
+  };
+}
+
+export async function captureRazorpayPayment(
+  config: RazorpayConfig,
+  paymentId: string,
+  amountPaise: number,
+  currency: string
+): Promise<RazorpayPaymentEntity> {
+  const auth = Buffer.from(`${config.keyId}:${config.keySecret}`).toString('base64');
+  const res = await fetch(
+    `https://api.razorpay.com/v1/payments/${encodeURIComponent(paymentId)}/capture`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${auth}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ amount: amountPaise, currency }),
+      signal: AbortSignal.timeout(10_000),
+    }
+  );
+  if (!res.ok) {
+    throw new Error(`Razorpay payment capture failed with status ${res.status}`);
+  }
+  const data = (await res.json()) as Partial<RazorpayPaymentEntity>;
+  if (!data.id || !data.status) {
+    throw new Error('Invalid response from Razorpay capture API');
+  }
+  return {
+    id: data.id,
+    order_id: data.order_id,
+    amount: data.amount,
+    currency: data.currency,
+    status: data.status,
+    method: data.method ?? null,
+    created_at: data.created_at,
   };
 }

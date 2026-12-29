@@ -14,8 +14,22 @@ export class HttpError extends Error {
   }
 }
 
-export function getCorsOrigin(): string {
-  return process.env.CORS_ORIGIN || 'http://localhost:3000';
+export function getAllowedCorsOrigins(): string[] {
+  const raw = process.env.CORS_ORIGIN || 'http://localhost:3000';
+  const list = raw
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+  return list.length > 0 ? list : ['http://localhost:3000'];
+}
+
+export function getCorsOrigin(req?: http.IncomingMessage): string {
+  const allowed = getAllowedCorsOrigins();
+  const reqOrigin = req?.headers.origin;
+  if (typeof reqOrigin === 'string' && allowed.includes(reqOrigin)) {
+    return reqOrigin;
+  }
+  return allowed[0] ?? 'http://localhost:3000';
 }
 
 export function sendJson(
@@ -24,11 +38,16 @@ export function sendJson(
   body: unknown,
   extraHeaders?: Record<string, string | string[]>
 ): void {
+  const resolvedOrigin = res.getHeader('Access-Control-Allow-Origin');
   const headers: Record<string, string | string[]> = {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
-    'Access-Control-Allow-Origin': getCorsOrigin(),
+    'Vary': 'Origin',
+    'Access-Control-Allow-Origin':
+      typeof resolvedOrigin === 'string' && resolvedOrigin.length > 0
+        ? resolvedOrigin
+        : getCorsOrigin(),
     'Access-Control-Allow-Credentials': 'true',
     'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
@@ -36,6 +55,21 @@ export function sendJson(
   };
   res.writeHead(status, headers);
   res.end(status === 204 ? undefined : JSON.stringify(body));
+}
+
+export function sendRedirect(
+  res: http.ServerResponse,
+  location: string,
+  extraHeaders?: Record<string, string | string[]>
+): void {
+  const headers: Record<string, string | string[]> = {
+    Location: location,
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    ...extraHeaders,
+  };
+  res.writeHead(302, headers);
+  res.end();
 }
 
 export async function readRawBody(

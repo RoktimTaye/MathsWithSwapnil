@@ -8,7 +8,9 @@ import { getRazorpayConfig } from '../env.js';
 import { requireAuth } from '../lib/auth.js';
 import { HttpError, readJsonBody, readRawBody, sendJson } from '../lib/http.js';
 import {
+  captureRazorpayPayment,
   createRazorpayOrder,
+  fetchRazorpayPayment,
   verifyPaymentSignature,
   verifyWebhookSignature,
 } from '../lib/razorpay.js';
@@ -151,6 +153,26 @@ export async function handlePaymentsRoute(
       throw new HttpError(400, 'Course is not purchasable');
     }
 
+    const db = getDb(false);
+    const activeEnrollment = await db
+      .select({ currentPeriodEnd: enrollments.currentPeriodEnd })
+      .from(enrollments)
+      .where(
+        and(
+          eq(enrollments.userId, user.id),
+          eq(enrollments.courseId, course.id),
+          eq(enrollments.status, 'active')
+        )
+      )
+      .limit(1);
+
+    if (
+      activeEnrollment[0]?.currentPeriodEnd &&
+      activeEnrollment[0].currentPeriodEnd.getTime() > Date.now()
+    ) {
+      throw new HttpError(409, 'You are already enrolled in this course');
+    }
+
     const config = getRazorpayConfig();
     const receipt = `mws_${Date.now()}_${user.id.slice(0, 8)}`;
     const razorpayOrder = await createRazorpayOrder(config, {
@@ -160,7 +182,6 @@ export async function handlePaymentsRoute(
       notes: { userId: user.id, courseId: course.id },
     });
 
-    const db = getDb(false);
     await db.insert(orders).values({
       userId: user.id,
       courseId: course.id,
@@ -195,6 +216,9 @@ export async function handlePaymentsRoute(
         id: orders.id,
         userId: orders.userId,
         courseId: orders.courseId,
+        amountPaise: orders.amountPaise,
+        currency: orders.currency,
+        status: orders.status,
       })
       .from(orders)
       .where(eq(orders.razorpayOrderId, razorpay_order_id))
@@ -216,18 +240,65 @@ export async function handlePaymentsRoute(
       throw new HttpError(400, 'Invalid payment signature');
     }
 
+    let paymentMethod: string | null = null;
+    let paidAtIso = new Date().toISOString();
+
+    if (order.status === 'paid') {
+      const existingPay = await db
+        .select({ method: payments.method, createdAt: payments.createdAt })
+        .from(payments)
+        .where(eq(payments.razorpayPaymentId, razorpay_payment_id))
+        .limit(1);
+      if (existingPay[0]) {
+        paymentMethod = existingPay[0].method ?? null;
+        paidAtIso = existingPay[0].createdAt.toISOString();
+      }
+    } else {
+      let rzpPayment;
+      try {
+        rzpPayment = await fetchRazorpayPayment(config, razorpay_payment_id);
+      } catch {
+        throw new HttpError(502, 'Unable to confirm payment status with Razorpay. Please retry.');
+      }
+
+      if (rzpPayment.status === 'authorized') {
+        try {
+          rzpPayment = await captureRazorpayPayment(
+            config,
+            razorpay_payment_id,
+            order.amountPaise,
+            order.currency
+          );
+        } catch {
+          throw new HttpError(402, 'Payment capture failed. Please retry verification.');
+        }
+      }
+
+      if (rzpPayment.status !== 'captured') {
+        throw new HttpError(402, 'Payment is not captured yet. Please wait or retry.');
+      }
+
+      paymentMethod = rzpPayment.method ?? null;
+      if (typeof rzpPayment.created_at === 'number' && rzpPayment.created_at > 0) {
+        paidAtIso = new Date(rzpPayment.created_at * 1000).toISOString();
+      }
+    }
+
     const currentPeriodEnd = await captureAndExtendEnrollment({
       orderId: order.id,
       userId: order.userId,
       courseId: order.courseId,
       razorpayPaymentId: razorpay_payment_id,
       razorpaySignature: razorpay_signature,
+      method: paymentMethod,
     });
 
     sendJson(res, 200, {
       verified: true,
       courseId: order.courseId,
       currentPeriodEnd: currentPeriodEnd.toISOString(),
+      paidAt: paidAtIso,
+      method: paymentMethod,
     });
     return true;
   }

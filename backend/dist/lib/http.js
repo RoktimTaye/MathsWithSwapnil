@@ -10,15 +10,32 @@ export class HttpError extends Error {
         this.name = 'HttpError';
     }
 }
-export function getCorsOrigin() {
-    return process.env.CORS_ORIGIN || 'http://localhost:3000';
+export function getAllowedCorsOrigins() {
+    const raw = process.env.CORS_ORIGIN || 'http://localhost:3000';
+    const list = raw
+        .split(',')
+        .map((origin) => origin.trim())
+        .filter(Boolean);
+    return list.length > 0 ? list : ['http://localhost:3000'];
+}
+export function getCorsOrigin(req) {
+    const allowed = getAllowedCorsOrigins();
+    const reqOrigin = req?.headers.origin;
+    if (typeof reqOrigin === 'string' && allowed.includes(reqOrigin)) {
+        return reqOrigin;
+    }
+    return allowed[0] ?? 'http://localhost:3000';
 }
 export function sendJson(res, status, body, extraHeaders) {
+    const resolvedOrigin = res.getHeader('Access-Control-Allow-Origin');
     const headers = {
         'Content-Type': 'application/json; charset=utf-8',
         'Cache-Control': 'no-store',
         'X-Content-Type-Options': 'nosniff',
-        'Access-Control-Allow-Origin': getCorsOrigin(),
+        'Vary': 'Origin',
+        'Access-Control-Allow-Origin': typeof resolvedOrigin === 'string' && resolvedOrigin.length > 0
+            ? resolvedOrigin
+            : getCorsOrigin(),
         'Access-Control-Allow-Credentials': 'true',
         'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
         'Access-Control-Allow-Headers': 'Content-Type, Authorization',
@@ -26,6 +43,16 @@ export function sendJson(res, status, body, extraHeaders) {
     };
     res.writeHead(status, headers);
     res.end(status === 204 ? undefined : JSON.stringify(body));
+}
+export function sendRedirect(res, location, extraHeaders) {
+    const headers = {
+        Location: location,
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+        ...extraHeaders,
+    };
+    res.writeHead(302, headers);
+    res.end();
 }
 export async function readRawBody(req, maxBytes = MAX_BODY_BYTES) {
     const chunks = [];
