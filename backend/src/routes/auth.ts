@@ -2,9 +2,7 @@ import type http from 'node:http';
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb } from '../db/index.js';
-import { passwordResetTokens, profiles } from '../db/schema.js';
-import { getWpDb } from '../db/wp-index.js';
-import { sessions } from '../db/wp-schema.js';
+import { passwordResetTokens, profiles, sessions } from '../db/schema.js';
 import { createSession, destroySession, requireAuth } from '../lib/auth.js';
 import { generateToken, hashPassword, hashToken, verifyPassword } from '../lib/crypto.js';
 import { getClientIp, HttpError, readJsonBody, sendJson } from '../lib/http.js';
@@ -232,8 +230,7 @@ export async function handleAuthRoute(
       .set({ usedAt: now })
       .where(eq(passwordResetTokens.id, resetRow.id));
 
-    const wpDb = getWpDb();
-    await wpDb.delete(sessions).where(eq(sessions.userId, resetRow.userId));
+    await db.delete(sessions).where(eq(sessions.userId, resetRow.userId));
 
     sendJson(res, 200, { ok: true });
     return true;

@@ -41,6 +41,9 @@ const envSchema = z.object({
     .regex(/^[a-zA-Z0-9_]+$/, 'WP_DB_PREFIX may only contain letters, numbers, and underscores')
     .default('wp_'),
   WP_DB_SSL: z.enum(['true', 'false']).default('false'),
+  WP_API_URL: z.string().url().optional(),
+  WP_API_USER: z.string().min(1).optional(),
+  WP_API_APP_PASSWORD: z.string().min(1).optional(),
   RAZORPAY_KEY_ID: z.string().min(1).optional(),
   RAZORPAY_KEY_SECRET: z.string().min(1).optional(),
   RAZORPAY_WEBHOOK_SECRET: z.string().min(1).optional(),

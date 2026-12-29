@@ -26,6 +26,23 @@ export const profiles = pgTable(
   (t) => [check('profiles_role_check', sql`${t.role} IN ('student', 'admin')`)]
 );
 
+export const sessions = pgTable(
+  'sessions',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => profiles.id, { onDelete: 'cascade' }),
+    tokenHash: text('token_hash').notNull().unique(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index('sessions_user_id_idx').on(t.userId),
+    index('sessions_expires_at_idx').on(t.expiresAt),
+  ]
+);
+
 export const passwordResetTokens = pgTable(
   'password_reset_tokens',
   {
@@ -62,6 +79,23 @@ export const contactSubmissions = pgTable(
     check('contact_subject_len_check', sql`char_length(${t.subject}) BETWEEN 1 AND 200`),
     check('contact_message_len_check', sql`char_length(${t.message}) BETWEEN 1 AND 5000`),
   ]
+);
+
+export const orders = pgTable(
+  'orders',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => profiles.id, { onDelete: 'cascade' }),
+    courseId: text('course_id').notNull(),
+    razorpayOrderId: text('razorpay_order_id').notNull().unique(),
+    amountPaise: integer('amount_paise').notNull(),
+    currency: text('currency').notNull().default('INR'),
+    status: text('status').notNull().default('created'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [check('orders_status_check', sql`${t.status} IN ('created', 'paid', 'failed', 'refunded')`)]
 );
 
 export const payments = pgTable('payments', {
