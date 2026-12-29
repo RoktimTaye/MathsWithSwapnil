@@ -93,6 +93,8 @@ export function EnrollButton({
   const [validityDays, setValidityDays] = useState<number | null>(null);
   const [pendingVerification, setPendingVerification] = useState<{
     response: RazorpaySuccessResponse;
+    amountInr: number;
+    paidAt: string;
     validityDays?: number;
   } | null>(null);
   const [pendingReceipt, setPendingReceipt] = useState<PaymentReceiptData | null>(null);
@@ -136,9 +138,14 @@ export function EnrollButton({
     };
   }, [slug]);
 
-  async function verifyPayment(response: RazorpaySuccessResponse, orderValidityDays?: number) {
+  async function verifyPayment(
+    response: RazorpaySuccessResponse,
+    orderAmountInr: number,
+    capturedPaidAt: string,
+    orderValidityDays?: number
+  ) {
     try {
-      await paymentsApi.verify({
+      const verifyRes = await paymentsApi.verify({
         razorpay_order_id: response.razorpay_order_id,
         razorpay_payment_id: response.razorpay_payment_id,
         razorpay_signature: response.razorpay_signature
@@ -156,24 +163,29 @@ export function EnrollButton({
         }
       }
 
+      const formattedPaidAt = verifyRes.paidAt
+        ? new Date(verifyRes.paidAt).toLocaleString('en-IN', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit'
+          })
+        : capturedPaidAt;
+
       const receiptData: PaymentReceiptData = {
         orderId: response.razorpay_order_id,
         paymentId: response.razorpay_payment_id,
         courseSlug: slug,
         courseName,
-        amountInr: priceInr,
+        amountInr: orderAmountInr,
+        ...(verifyRes.method ? { paymentMethod: verifyRes.method } : {}),
         ...(typeof orderValidityDays === 'number' && orderValidityDays > 0
           ? { validityDays: orderValidityDays }
           : {}),
         ...(resolvedUser?.fullName ? { customerName: resolvedUser.fullName } : {}),
         ...(resolvedUser?.email ? { customerEmail: resolvedUser.email } : {}),
-        paidAt: new Date().toLocaleString('en-IN', {
-          day: '2-digit',
-          month: 'short',
-          year: 'numeric',
-          hour: '2-digit',
-          minute: '2-digit'
-        })
+        paidAt: formattedPaidAt
       };
       if (!saveLastReceipt(receiptData)) {
         setPendingReceipt(receiptData);
@@ -186,7 +198,12 @@ export function EnrollButton({
       router.push(`/receipt?course=${encodeURIComponent(slug)}`);
       router.refresh();
     } catch (verifyErr) {
-      setPendingVerification({ response, validityDays: orderValidityDays });
+      setPendingVerification({
+        response,
+        amountInr: orderAmountInr,
+        paidAt: capturedPaidAt,
+        validityDays: orderValidityDays
+      });
       setError(
         verifyErr instanceof ApiError
           ? verifyErr.message
@@ -217,7 +234,12 @@ export function EnrollButton({
     }
 
     if (pendingVerification) {
-      await verifyPayment(pendingVerification.response, pendingVerification.validityDays);
+      await verifyPayment(
+        pendingVerification.response,
+        pendingVerification.amountInr,
+        pendingVerification.paidAt,
+        pendingVerification.validityDays
+      );
       return;
     }
 
@@ -236,6 +258,7 @@ export function EnrollButton({
       }
 
       const order = await paymentsApi.createOrder(course.id);
+      const orderAmountInr = Math.round(order.amount / 100);
       const orderValidity =
         typeof order.validityDays === 'number' && order.validityDays > 0
           ? order.validityDays
@@ -266,7 +289,15 @@ export function EnrollButton({
         prefill: user ? { name: user.fullName, email: user.email } : undefined,
         theme: { color: '#ff0000' },
         handler: async (response) => {
-          await verifyPayment(response, resolvedValidityDays);
+          setLoading(true);
+          const capturedPaidAt = new Date().toLocaleString('en-IN', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit'
+          });
+          await verifyPayment(response, orderAmountInr, capturedPaidAt, resolvedValidityDays);
         },
         modal: {
           ondismiss: () => {

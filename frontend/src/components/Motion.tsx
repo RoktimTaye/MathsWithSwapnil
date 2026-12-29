@@ -105,33 +105,44 @@ export function Motion({ children }: { children: ReactNode }) {
           );
         }
 
-        // 3. Below-the-fold ScrollTrigger reveals (visible by default: immediateRender: false)
+        // 3. ScrollTrigger reveals — animate smoothly on both scroll down and scroll up
         const revealSections = root.current?.querySelectorAll<HTMLElement>('[data-story-step], [data-motion]') ?? [];
         revealSections.forEach((section) => {
           const childrenTargets = section.querySelectorAll<HTMLElement>('[data-story-child]');
           const targets = childrenTargets.length ? Array.from(childrenTargets) : [section];
-          gsap.from(targets, {
-            y: distance,
-            opacity: 0.25,
-            duration,
-            stagger: conditions.mobile ? 0.05 : 0.075,
-            ease: 'power2.out',
-            immediateRender: false,
-            clearProps: 'opacity,transform',
-            scrollTrigger: {
-              trigger: section,
-              start: conditions.mobile ? 'top 95%' : 'top 88%',
-              once: true
+          const tween = gsap.fromTo(
+            targets,
+            { y: distance, opacity: 0.12 },
+            {
+              y: 0,
+              opacity: 1,
+              duration,
+              stagger: conditions.mobile ? 0.05 : 0.075,
+              ease: 'power3.out',
+              paused: true
             }
+          );
+
+          const st = ScrollTrigger.create({
+            trigger: section,
+            start: conditions.mobile ? 'top 95%' : 'top 88%',
+            end: 'bottom 8%',
+            onEnter: () => tween.play(),
+            onLeave: () => tween.reverse(),
+            onEnterBack: () => tween.play(),
+            onLeaveBack: () => tween.reverse()
           });
+
+          if (st.isActive || section.getBoundingClientRect().top < window.innerHeight * 0.9) {
+            tween.progress(1);
+          }
         });
 
         // 4. Desktop closing floating cards parallax + magnetic CTA + 3D perspective card tilt
         if (conditions.desktop) {
           root.current?.querySelectorAll<HTMLElement>('[data-float-card]').forEach((card, idx) => {
             gsap.to(card, {
-              y: idx % 2 === 0 ? -32 : 32,
-              rotation: idx % 2 === 0 ? -11 : 10,
+              y: idx % 2 === 0 ? -36 : 36,
               ease: 'none',
               scrollTrigger: {
                 trigger: '.shery-closing',

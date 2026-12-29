@@ -10,8 +10,16 @@ import { LoaderThree } from '@/components/ui/loader';
 import { AuthComponent } from '@/components/ui/sign-up';
 import { SonarGrid } from '@/components/ui/sonar-grid';
 import { subjects, type Subject } from '@/content/site';
-import { authApi, coursesApi, subscriptionApi, type AuthUser } from '@/lib/api';
+import { authApi, API_URL, coursesApi, subscriptionApi, type AuthUser } from '@/lib/api';
 import { mapBackendCourseToSubject } from '@/lib/courses';
+
+const GOOGLE_ERROR_MESSAGES: Record<string, string> = {
+  google_not_configured: 'Google sign-in is not configured on the backend yet.',
+  google_cancelled: 'Google sign-in was cancelled. You can try again anytime.',
+  google_state_mismatch: 'Your Google sign-in session expired. Please try again.',
+  google_email_unverified: 'Your Google account email must be verified to sign in.',
+  google_auth_failed: 'Google sign-in failed. Please try again.',
+};
 
 function getSafeReturnTo(raw?: string): string | null {
   if (!raw || typeof window === 'undefined') return null;
@@ -34,6 +42,11 @@ export function LoginPortal({ returnTo }: { returnTo?: string }) {
   const [enrollmentRetryKey, setEnrollmentRetryKey] = useState(0);
   const [signOutError, setSignOutError] = useState('');
   const [signingOut, setSigningOut] = useState(false);
+  const [oauthError] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    const code = new URLSearchParams(window.location.search).get('error') || '';
+    return GOOGLE_ERROR_MESSAGES[code] || '';
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -268,8 +281,22 @@ export function LoginPortal({ returnTo }: { returnTo?: string }) {
           <AnimatedThemeToggler />
         </div>
 
-        <div className="mx-auto flex w-full max-w-sm flex-1 items-center py-8">
-          <AuthComponent onLogin={handleLogin} onRegister={handleRegister} />
+        <div className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center gap-3 py-8">
+          {oauthError ? (
+            <p
+              className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-center text-xs font-medium text-red-600 dark:text-red-400"
+              role="alert"
+            >
+              {oauthError}
+            </p>
+          ) : null}
+          <AuthComponent
+            onLogin={handleLogin}
+            onRegister={handleRegister}
+            onGoogleAuth={() => {
+              window.location.href = `${API_URL}/api/auth/google`;
+            }}
+          />
         </div>
       </div>
     </div>

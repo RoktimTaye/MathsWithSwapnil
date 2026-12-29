@@ -145,7 +145,10 @@ export function StepStack({ steps, marquee = "How It Works", length = 5, aspect 
       W = pane.clientWidth;
       H = pane.clientHeight;
       const { aspect } = settings.current;
-      const w = W < 640 ? Math.min(W * 0.7, 320) : Math.min(W * 0.24, 340, (H * 0.52) / aspect);
+      const w =
+        W < 640
+          ? Math.min(W * 0.7, 320, (H * 0.56) / aspect)
+          : Math.min(W * 0.24, 340, (H * 0.52) / aspect);
       size = { w, h: w * aspect };
       els.forEach((el) => {
         el.style.width = `${w}px`;

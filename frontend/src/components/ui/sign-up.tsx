@@ -493,6 +493,14 @@ export const AuthComponent = ({ onLogin, onRegister, onGoogleAuth, onForgotPassw
               role="alertdialog"
               aria-modal="true"
               aria-live="assertive"
+              aria-label={
+                modalStatus === "error"
+                  ? "Authentication error"
+                  : modalStatus === "success"
+                    ? "Authentication successful"
+                    : "Signing in"
+              }
+              aria-describedby={modalStatus === "error" ? "auth-dialog-message" : undefined}
             >
               {(modalStatus === "error" || modalStatus === "success") && (
                 <button
@@ -507,7 +515,9 @@ export const AuthComponent = ({ onLogin, onRegister, onGoogleAuth, onForgotPassw
               {modalStatus === "error" && (
                 <>
                   <AlertCircle className="h-12 w-12 text-destructive" />
-                  <p className="text-base font-medium text-foreground">{modalErrorMessage}</p>
+                  <p id="auth-dialog-message" className="text-base font-medium text-foreground">
+                    {modalErrorMessage}
+                  </p>
                   <GlassButton type="button" onClick={closeModal} size="sm" className="mt-2">
                     Try Again
                   </GlassButton>

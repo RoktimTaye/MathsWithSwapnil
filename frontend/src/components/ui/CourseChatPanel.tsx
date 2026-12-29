@@ -21,7 +21,7 @@ type CourseChatPanelProps = {
   inputValue: string;
   onInputChange: (val: string) => void;
   onSend: () => Promise<void>;
-  onEditMessage?: (id: string, nextText: string) => void;
+  onEditMessage?: (id: string, nextText: string) => Promise<boolean> | boolean | void;
   onDeleteMessage?: (id: string) => void;
   placeholder: string;
   sendLabel?: string;
@@ -113,10 +113,11 @@ export function CourseChatPanel({
     setEditDraft(msg.text);
   }
 
-  function commitEdit(id: string) {
+  async function commitEdit(id: string) {
     const trimmed = editDraft.trim();
     if (trimmed && onEditMessage) {
-      onEditMessage(id, trimmed);
+      const ok = await onEditMessage(id, trimmed);
+      if (ok === false) return;
     }
     setEditingId(null);
     setEditDraft('');

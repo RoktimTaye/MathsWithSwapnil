@@ -442,10 +442,38 @@ export default function Home() {
         {/* 9. Closing CTA */}
         <section className="shery-closing" id="contact" data-motion>
           <div className="closing-float-layer" aria-hidden="true">
-            <div className="closing-float-card c1" data-float-card><Image src="/images/course-adre-real.jpg" alt="" fill sizes="210px" loading="eager" /></div>
-            <div className="closing-float-card c2" data-float-card><Image src="/images/course-quant-real.jpg" alt="" fill sizes="210px" loading="eager" /></div>
-            <div className="closing-float-card c3" data-float-card><Image src="/images/course-aptitude-real.jpg" alt="" fill sizes="210px" loading="eager" /></div>
-            <div className="closing-float-card c4" data-float-card><Image src="/images/course-assam-real.jpg" alt="" fill sizes="210px" loading="eager" /></div>
+            <div className="closing-float-card c1" data-float-card>
+              <Image
+                src="https://images.unsplash.com/photo-1508873699372-7aeab60b44ab?auto=format&fit=crop&w=640&q=75"
+                alt=""
+                fill
+                sizes="210px"
+              />
+            </div>
+            <div className="closing-float-card c2" data-float-card>
+              <Image
+                src="https://images.unsplash.com/photo-1503676260728-1c00da094a0b?auto=format&fit=crop&w=640&q=75"
+                alt=""
+                fill
+                sizes="210px"
+              />
+            </div>
+            <div className="closing-float-card c3" data-float-card>
+              <Image
+                src="https://images.unsplash.com/photo-1580582932707-520aed937b7b?auto=format&fit=crop&w=640&q=75"
+                alt=""
+                fill
+                sizes="210px"
+              />
+            </div>
+            <div className="closing-float-card c4" data-float-card>
+              <Image
+                src="https://images.unsplash.com/photo-1636772523547-5577d04e8dc1?auto=format&fit=crop&w=640&q=75"
+                alt=""
+                fill
+                sizes="210px"
+              />
+            </div>
           </div>
 
           <div className="container shery-closing-inner">

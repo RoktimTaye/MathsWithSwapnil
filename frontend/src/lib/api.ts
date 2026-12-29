@@ -163,7 +163,13 @@ export const paymentsApi = {
     razorpay_payment_id: string;
     razorpay_signature: string;
   }) =>
-    apiFetch<{ verified: boolean; courseId: string; currentPeriodEnd: string }>(
+    apiFetch<{
+      verified: boolean;
+      courseId: string;
+      currentPeriodEnd: string;
+      paidAt?: string;
+      method?: string | null;
+    }>(
       '/api/payments/verify',
       {
         method: 'POST',

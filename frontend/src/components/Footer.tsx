@@ -1,64 +1,38 @@
-import Image from 'next/image';
-import Link from 'next/link';
-import { FluidType } from '@/components/ui/fluid-type';
-import { navigation, site } from '@/content/site';
+'use client';
+
+import StringTieFooter from '@/components/ui/string-tie-footer';
+import { site } from '@/content/site';
 
 export function Footer() {
   return (
-    <footer className="footer">
-      <div className="footer-watermark">
-        <FluidType
-          lines={['Swapnil']}
-          colors={['#1e293b', '#f8fafc', '#ff0000', '#ff5252']}
-          outline="rgba(255,255,255,0.22)"
-          spill={0.18}
-          linger={1.1}
-          swirl={1.1}
-          aberration={45}
-          className="footer-fluid-text"
-        />
-      </div>
-      <div className="container">
-        <div className="footer-main">
-          <div className="footer-brand-block">
-            <Link className="footer-brand" href="/#top" aria-label="Maths With Swapnil, home">
-              <Image src="/images/mws-logo.png" alt="Maths With Swapnil" width={140} height={56} />
-            </Link>
-            <p>Concept-led mathematics for ADRE, Assam government exams, aptitude and quantitative mathematics.</p>
-            <div className="footer-socials">
-              <a href={site.social.youtube} target="_blank" rel="noopener noreferrer" aria-label="YouTube">YouTube</a>
-              <a href={site.social.instagram} target="_blank" rel="noopener noreferrer" aria-label="Instagram">Instagram</a>
-              <a href={site.social.facebook} target="_blank" rel="noopener noreferrer" aria-label="Facebook">Facebook</a>
-            </div>
-          </div>
-          <div className="footer-links">
-            <div>
-              <h2>About</h2>
-              {navigation.slice(0, 4).map(({ label, href }) => (
-                <Link href={href} key={href}>{label}</Link>
-              ))}
-            </div>
-            <div>
-              <h2>Courses</h2>
-              <Link href={site.catalogue}>All courses</Link>
-              <Link href={site.dashboard}>Student login</Link>
-              <Link href="/courses/adre-maths-course">ADRE Track</Link>
-              <Link href="/admin">Admin UI</Link>
-            </div>
-            <div>
-              <h2>Contact</h2>
-              <a href={site.contact}>{site.email}</a>
-              <a href={site.phoneHref}>{site.phone}</a>
-              <span>{site.location}</span>
-              <span>{site.region}</span>
-            </div>
-          </div>
-        </div>
-        <div className="footer-bottom">
-          <span>© {new Date().getFullYear()} Maths With Swapnil · Photos via Unsplash</span>
-          <a href="#main">Back to top</a>
-        </div>
-      </div>
-    </footer>
+    <StringTieFooter
+      meta={['Maths With Swapnil', site.location, 'ADRE & Assam Exams']}
+      title="Thank"
+      titleAccent="You"
+      tapes={['Concept-First Maths', 'Score Higher!']}
+      email={site.email}
+      phone={site.phone}
+      links={[
+        { label: 'All Courses', href: site.catalogue },
+        { label: 'Student Login', href: site.dashboard },
+        { label: 'YouTube', href: site.social.youtube },
+        { label: 'Instagram', href: site.social.instagram },
+        { label: 'Facebook', href: site.social.facebook },
+      ]}
+      regards="Warm Regards,"
+      signatureText="Swapnil Boruah"
+      signatureLabel="Signed, Swapnil Boruah"
+      note={{
+        kicker: `${site.location} · ${site.region}`,
+        text: 'Concept-led mathematics for ADRE, Assam government exams, aptitude and quantitative mathematics.',
+        cta: 'Write to Swapnil',
+      }}
+      paper="#f7f6f2"
+      ink="#0d0d10"
+      bodyInk="#eef0f3"
+      accent="#ff0000"
+      cord="#ff3b30"
+      height="min(92svh, 820px)"
+    />
   );
 }

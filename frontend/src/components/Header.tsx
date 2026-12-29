@@ -70,7 +70,7 @@ export function Header() {
 
   return (
     <>
-      <a className="skip-link" href="#main">Skip to content</a>
+      <a className="skip-link" href="#main" suppressHydrationWarning>Skip to content</a>
       <header className={`site-header${scrolled ? ' is-scrolled' : ''}`}>
         <div className="container header-inner">
           <Link className="brand" href="/#top" aria-label="Maths With Swapnil, back to top">

@@ -4,10 +4,14 @@ import React from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { cn } from "@/lib/utils";
 
+const emptySubscribe = () => () => {};
+
 export function LoaderThree({ className }: { className?: string }) {
   const reduceMotion = useReducedMotion();
+  const mounted = React.useSyncExternalStore(emptySubscribe, () => true, () => false);
+  const shouldReduce = mounted && Boolean(reduceMotion);
 
-  const draw = reduceMotion
+  const draw = shouldReduce
     ? {}
     : {
         initial: { pathLength: 0, fillOpacity: 0 },
@@ -49,8 +53,8 @@ export function LoaderThree({ className }: { className?: string }) {
         stroke="var(--color-paper)"
         strokeWidth="2.8"
         strokeLinecap="round"
-        initial={reduceMotion ? false : { pathLength: 0 }}
-        animate={reduceMotion ? undefined : { pathLength: 1 }}
+        initial={shouldReduce ? false : { pathLength: 0 }}
+        animate={shouldReduce ? undefined : { pathLength: 1 }}
         transition={{
           duration: 1.8,
           ease: "easeInOut",
@@ -76,8 +80,8 @@ export function LoaderThree({ className }: { className?: string }) {
         stroke="var(--color-paper)"
         strokeWidth="2.8"
         strokeLinecap="round"
-        initial={reduceMotion ? false : { pathLength: 0 }}
-        animate={reduceMotion ? undefined : { pathLength: 1 }}
+        initial={shouldReduce ? false : { pathLength: 0 }}
+        animate={shouldReduce ? undefined : { pathLength: 1 }}
         transition={{
           duration: 1.8,
           ease: "easeInOut",
@@ -103,8 +107,8 @@ export function LoaderThree({ className }: { className?: string }) {
         stroke="#ffffff"
         strokeWidth="2.8"
         strokeLinecap="round"
-        initial={reduceMotion ? false : { pathLength: 0 }}
-        animate={reduceMotion ? undefined : { pathLength: 1 }}
+        initial={shouldReduce ? false : { pathLength: 0 }}
+        animate={shouldReduce ? undefined : { pathLength: 1 }}
         transition={{
           duration: 1.8,
           ease: "easeInOut",

@@ -56,12 +56,75 @@ function toEmbedUrl(provider: string | null | undefined, ref: string | null | un
   return null;
 }
 
+const ALLOWED_LESSON_TAGS = new Set([
+  'a', 'b', 'blockquote', 'br', 'code', 'div', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+  'hr', 'i', 'img', 'li', 'ol', 'p', 'pre', 's', 'span', 'strong', 'table', 'tbody',
+  'td', 'th', 'thead', 'tr', 'u', 'ul'
+]);
+
+const ALLOWED_LESSON_ATTRS = new Set([
+  'alt', 'colspan', 'href', 'rel', 'rowspan', 'src', 'target', 'title'
+]);
+
+function isSafeUrl(raw: string, allowMailto: boolean): boolean {
+  const val = raw.trim();
+  if (!val) return false;
+  if (val.startsWith('/') || val.startsWith('#')) return true;
+  try {
+    const parsed = new URL(val, 'https://example.invalid');
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') return true;
+    if (allowMailto && parsed.protocol === 'mailto:') return true;
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 function sanitizeLessonHtml(html: string): string {
-  return html
-    .replace(/<(script|style|iframe|object|embed|form)[\s\S]*?<\/\1>/gi, '')
-    .replace(/<(script|style|iframe|object|embed|form)[^>]*\/?>/gi, '')
-    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/\s+(href|src)\s*=\s*(?:"\s*(?:javascript|data):[^"]*"|'\s*(?:javascript|data):[^']*')/gi, '');
+  if (typeof window === 'undefined' || typeof DOMParser === 'undefined') {
+    return '';
+  }
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const walk = (node: Node) => {
+    const children = Array.from(node.childNodes);
+    for (const child of children) {
+      if (child.nodeType === Node.ELEMENT_NODE) {
+        const el = child as Element;
+        const tag = el.tagName.toLowerCase();
+        if (!ALLOWED_LESSON_TAGS.has(tag)) {
+          if (tag === 'script' || tag === 'style' || tag === 'iframe' || tag === 'object' || tag === 'embed' || tag === 'svg' || tag === 'math') {
+            el.remove();
+            continue;
+          }
+          const frag = doc.createDocumentFragment();
+          while (el.firstChild) frag.appendChild(el.firstChild);
+          walk(frag);
+          el.replaceWith(frag);
+          continue;
+        }
+        for (const attr of Array.from(el.attributes)) {
+          const name = attr.name.toLowerCase();
+          if (!ALLOWED_LESSON_ATTRS.has(name)) {
+            el.removeAttribute(attr.name);
+            continue;
+          }
+          if (name === 'href' && !isSafeUrl(attr.value, true)) {
+            el.removeAttribute(attr.name);
+          } else if (name === 'src' && !isSafeUrl(attr.value, false)) {
+            el.removeAttribute(attr.name);
+          }
+        }
+        if (tag === 'a' && el.getAttribute('target') === '_blank') {
+          el.setAttribute('rel', 'noopener noreferrer');
+        }
+        walk(el);
+      } else if (child.nodeType === Node.COMMENT_NODE) {
+        child.remove();
+      }
+    }
+  };
+  walk(doc.body);
+  return doc.body.innerHTML;
 }
 
 export function CoursePlayer({
@@ -99,8 +162,12 @@ export function CoursePlayer({
   const [activeId, setActiveId] = useState(resolvedInitialId);
   const [activeLessonDetail, setActiveLessonDetail] = useState<BackendLesson | null>(null);
   const [lessonLoading, setLessonLoading] = useState(false);
+  const [lessonError, setLessonError] = useState('');
+  const [lessonRetryKey, setLessonRetryKey] = useState(0);
   const [activeQuizDetail, setActiveQuizDetail] = useState<BackendLesson | null>(null);
   const [quizLoading, setQuizLoading] = useState(false);
+  const [quizError, setQuizError] = useState('');
+  const [quizRetryKey, setQuizRetryKey] = useState(0);
   const [selectedQuizId, setSelectedQuizId] = useState<string>(() => {
     const firstQuiz = backendLessons?.find((l) => l.postType === 'stm-quizzes');
     return firstQuiz?.id ?? '';
@@ -108,6 +175,8 @@ export function CoursePlayer({
   const [completedIds, setCompletedIds] = useState<string[]>([]);
   const [toolTab, setToolTab] = useState<ToolTab>('video');
   const [subChecked, setSubChecked] = useState(false);
+  const [subError, setSubError] = useState(false);
+  const [subRetryKey, setSubRetryKey] = useState(0);
   const [subscription, setSubscription] = useState<SubscriptionRecord | null>(null);
   const toolTabRefs = useRef<Record<ToolTab, HTMLButtonElement | null>>({
     video: null,
@@ -146,15 +215,24 @@ export function CoursePlayer({
 
   useEffect(() => {
     let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      setSubError(false);
+      setSubChecked(false);
+    });
     subscriptionApi
       .status()
       .then((res) => {
         if (cancelled) return;
         const match = res.subscriptions.find((s) => s.courseSlug === subject.slug) ?? null;
         setSubscription(match);
+        setSubError(false);
       })
       .catch(() => {
-        if (!cancelled) setSubscription(null);
+        if (!cancelled) {
+          setSubscription(null);
+          setSubError(true);
+        }
       })
       .finally(() => {
         if (!cancelled) setSubChecked(true);
@@ -162,7 +240,7 @@ export function CoursePlayer({
     return () => {
       cancelled = true;
     };
-  }, [subject.slug]);
+  }, [subject.slug, subRetryKey]);
 
   useEffect(() => {
     const progressKey = `mws-progress-${subject.slug}`;
@@ -210,6 +288,7 @@ export function CoursePlayer({
       Promise.resolve().then(() => {
         if (cancelled) return;
         setActiveLessonDetail(null);
+        setLessonError('');
         setLessonLoading(false);
       });
       return () => {
@@ -231,15 +310,22 @@ export function CoursePlayer({
         setToolTab('quiz');
       }
       setActiveLessonDetail(null);
+      setLessonError('');
       setLessonLoading(true);
     });
     coursesApi
       .getLesson(subject.slug, activeLesson.id)
       .then((res) => {
-        if (!cancelled) setActiveLessonDetail(res.lesson);
+        if (!cancelled) {
+          setActiveLessonDetail(res.lesson);
+          setLessonError('');
+        }
       })
       .catch(() => {
-        if (!cancelled) setActiveLessonDetail(null);
+        if (!cancelled) {
+          setActiveLessonDetail(null);
+          setLessonError('Unable to load lesson content right now.');
+        }
       })
       .finally(() => {
         if (!cancelled) setLessonLoading(false);
@@ -247,7 +333,7 @@ export function CoursePlayer({
     return () => {
       cancelled = true;
     };
-  }, [canWatchLesson, activeLesson?.id, subject.slug, backendLessons]);
+  }, [canWatchLesson, activeLesson?.id, subject.slug, backendLessons, lessonRetryKey]);
 
   const canAccessActiveQuiz = Boolean(hasActiveSubscription || activeQuizMeta?.isFreePreview);
 
@@ -257,6 +343,7 @@ export function CoursePlayer({
       Promise.resolve().then(() => {
         if (cancelled) return;
         setActiveQuizDetail(null);
+        setQuizError('');
         setQuizLoading(false);
       });
       return () => {
@@ -266,15 +353,22 @@ export function CoursePlayer({
     Promise.resolve().then(() => {
       if (cancelled) return;
       setActiveQuizDetail(null);
+      setQuizError('');
       setQuizLoading(true);
     });
     coursesApi
       .getLesson(subject.slug, activeQuizMeta.id)
       .then((res) => {
-        if (!cancelled) setActiveQuizDetail(res.lesson);
+        if (!cancelled) {
+          setActiveQuizDetail(res.lesson);
+          setQuizError('');
+        }
       })
       .catch(() => {
-        if (!cancelled) setActiveQuizDetail(null);
+        if (!cancelled) {
+          setActiveQuizDetail(null);
+          setQuizError('Unable to load quiz questions right now.');
+        }
       })
       .finally(() => {
         if (!cancelled) setQuizLoading(false);
@@ -282,7 +376,7 @@ export function CoursePlayer({
     return () => {
       cancelled = true;
     };
-  }, [canAccessActiveQuiz, activeQuizMeta?.id, subject.slug]);
+  }, [canAccessActiveQuiz, activeQuizMeta?.id, subject.slug, quizRetryKey]);
 
   function toggleComplete(id: string) {
     const progressKey = `mws-progress-${subject.slug}`;
@@ -472,7 +566,20 @@ export function CoursePlayer({
             <div id="learn-panel-video" role="tabpanel" aria-labelledby="learn-tab-video">
               <div className="learn-video-frame">
                 <div className="learn-video-overlay">
-                  {subChecked && !canWatchLesson ? (
+                  {subChecked && subError && !activeLesson?.isFreePreview ? (
+                    <>
+                      <Lock size={44} aria-hidden="true" />
+                      <strong>Unable to verify enrollment</strong>
+                      <span>Check your connection and retry to verify access to this lesson.</span>
+                      <button
+                        type="button"
+                        className="button button-red"
+                        onClick={() => setSubRetryKey((k) => k + 1)}
+                      >
+                        Retry
+                      </button>
+                    </>
+                  ) : subChecked && !subError && !canWatchLesson ? (
                     <>
                       <Lock size={44} aria-hidden="true" />
                       <strong>{activeLesson?.title}</strong>
@@ -552,6 +659,17 @@ export function CoursePlayer({
                     <div className="h-3 w-full rounded bg-[var(--color-rule)]" />
                     <div className="h-3 w-5/6 rounded bg-[var(--color-rule)]" />
                   </div>
+                ) : lessonError ? (
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-sm text-red-500" role="alert">{lessonError}</p>
+                    <button
+                      type="button"
+                      className="button button-outline"
+                      onClick={() => setLessonRetryKey((k) => k + 1)}
+                    >
+                      Retry
+                    </button>
+                  </div>
                 ) : (
                   <>
                     {activeLessonDetail?.files && activeLessonDetail.files.length > 0 ? (
@@ -628,6 +746,20 @@ export function CoursePlayer({
                       <div className="h-11 rounded-lg bg-[var(--color-rule)]" />
                       <div className="h-11 rounded-lg bg-[var(--color-rule)]" />
                     </div>
+                  </div>
+                ) : quizError ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3>{activeQuizMeta?.title ?? 'Course Quiz'}</h3>
+                      <p className="text-sm text-red-500" role="alert">{quizError}</p>
+                    </div>
+                    <button
+                      type="button"
+                      className="button button-outline"
+                      onClick={() => setQuizRetryKey((k) => k + 1)}
+                    >
+                      Retry
+                    </button>
                   </div>
                 ) : !canAccessActiveQuiz ? (
                   <>

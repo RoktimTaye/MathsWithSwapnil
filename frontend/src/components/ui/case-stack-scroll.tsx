@@ -170,7 +170,8 @@ export default function CaseStackScroll({
 
     const onWheel = (e: WheelEvent) => {
       const d = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
-      const px = e.deltaMode === 1 ? d * 32 : d;
+      const pageH = root.clientHeight || window.innerHeight || 667;
+      const px = e.deltaMode === 1 ? d * 32 : e.deltaMode === 2 ? d * pageH : d;
       const next = clampTarget(st.target + px / 420);
       if (next === st.target) return;
       e.preventDefault();
@@ -229,8 +230,9 @@ export default function CaseStackScroll({
       if (drag?.moved) return;
       const rect = root.getBoundingClientRect();
       const vh = window.innerHeight || 667;
-      // As the stack travels through the mobile viewport, advance through upcoming cards
-      const progress = Math.min(1, Math.max(0, (vh * 0.72 - rect.top) / (vh * 0.65)));
+      // Compute progress from the first card's visible position (top: 72% inside .cs-root)
+      const firstCardCenter = rect.top + rect.height * 0.72;
+      const progress = Math.min(1, Math.max(0, (vh * 0.78 - firstCardCenter) / (vh * 0.55)));
       st.target = clampTarget(progress * (n - 1));
     };
     window.addEventListener("scroll", onPageScroll, { passive: true });
@@ -286,10 +288,27 @@ export default function CaseStackScroll({
 
       <div className="cs-stage">
         {cards.map((c, k) => {
+          const isHeroPortrait = c.image?.includes("swapnil-hero");
           const inner = (
-            <span className="cs-card-in">
+            <span
+              className="cs-card-in"
+              style={
+                isHeroPortrait
+                  ? { background: "radial-gradient(circle at 28% 35%, #b80000 0%, #6b0000 100%)" }
+                  : undefined
+              }
+            >
               {c.image ? (
-                <img src={c.image} alt={c.title} draggable={false} />
+                <img
+                  src={c.image}
+                  alt={c.title}
+                  draggable={false}
+                  style={
+                    isHeroPortrait
+                      ? { objectFit: "contain", objectPosition: "right bottom" }
+                      : undefined
+                  }
+                />
               ) : (
                 <span className="cs-fallback">
                   <strong>{c.title}</strong>

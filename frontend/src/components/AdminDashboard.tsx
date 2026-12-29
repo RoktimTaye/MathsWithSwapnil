@@ -2,7 +2,7 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, ArrowUpRight, BookOpen, Eye, EyeOff, LayoutDashboard, Lock, LogOut, Mail, MessageSquare } from 'lucide-react';
 import { AnimatedThemeToggler } from '@/components/ui/animated-theme-toggler';
 import { CourseChatPanel } from '@/components/ui/CourseChatPanel';
@@ -34,8 +34,13 @@ export function AdminDashboard() {
   const [countsBySlug, setCountsBySlug] = useState<Record<string, number>>({});
   const [draftsBySlug, setDraftsBySlug] = useState<Record<string, string>>({});
   const [replyError, setReplyError] = useState('');
+  const [signOutError, setSignOutError] = useState('');
 
   const selectedCourse = adminCourses.find((s) => s.slug === selectedSlug) ?? adminCourses[0];
+  const selectedSlugRef = useRef<string | undefined>(selectedCourse?.slug);
+  useEffect(() => {
+    selectedSlugRef.current = selectedCourse?.slug;
+  }, [selectedCourse?.slug]);
   const primaryCourse = adminCourses[0];
   const totalLectures = backendCourses.reduce((sum, c) => sum + (c.lessonsCount ?? 0), 0);
   const replyText = selectedCourse ? (draftsBySlug[selectedCourse.slug] ?? '') : '';
@@ -139,12 +144,13 @@ export function AdminDashboard() {
 
   async function handleLock() {
     setAuthError('');
+    setSignOutError('');
     try {
       await authApi.logout();
       setAdminUser(null);
       setPassInput('');
     } catch {
-      setReplyError('Unable to sign out right now. Please try again.');
+      setSignOutError('Unable to sign out right now. Please try again.');
     }
   }
 
@@ -165,55 +171,71 @@ export function AdminDashboard() {
 
   async function sendAdminReply() {
     const targetSlug = selectedCourse?.slug;
-    if (!targetSlug || !selectedCourse || !isThreadReady) return;
+    const targetName = selectedCourse?.name;
+    if (!targetSlug || !targetName || !isThreadReady) return;
+    const submittedText = draftsBySlug[targetSlug] ?? '';
+    const text = submittedText.trim();
+    if (!text) return;
+
     if (!(await verifyAdminSession())) {
       setReplyError('Admin session expired. Please sign in again.');
       throw new Error('Unauthorized');
     }
-    const text = (draftsBySlug[targetSlug] ?? '').trim();
-    if (!text) return;
 
     const reply = createCourseMessage('admin', adminUser?.fullName || 'Swapnil Boruah', text);
-    const result = appendCourseMessage(targetSlug, selectedCourse.name, reply);
+    const result = appendCourseMessage(targetSlug, targetName, reply);
     if (!result.ok) {
       setReplyError('Unable to save reply to browser storage. Please try again.');
       throw new Error('Storage write failed');
     }
     setReplyError('');
-    setDraftsBySlug((prev) => ({ ...prev, [targetSlug]: '' }));
-    setLoadedThread({ slug: targetSlug, list: result.messages });
+    setDraftsBySlug((prev) =>
+      prev[targetSlug] === submittedText ? { ...prev, [targetSlug]: '' } : prev
+    );
     setCountsBySlug((prev) => ({ ...prev, [targetSlug]: result.messages.length }));
+    if (selectedSlugRef.current === targetSlug) {
+      setLoadedThread({ slug: targetSlug, list: result.messages });
+    }
   }
 
-  async function handleEditAdminMessage(id: string, nextText: string) {
-    if (!selectedCourse) return;
+  async function handleEditAdminMessage(id: string, nextText: string): Promise<boolean> {
+    const targetSlug = selectedCourse?.slug;
+    const targetName = selectedCourse?.name;
+    if (!targetSlug || !targetName) return false;
     if (!(await verifyAdminSession())) {
       setReplyError('Admin session expired. Please sign in again.');
-      return;
+      return false;
     }
-    const result = editCourseMessage(selectedCourse.slug, selectedCourse.name, id, nextText);
+    const result = editCourseMessage(targetSlug, targetName, id, nextText);
     if (!result.ok) {
       setReplyError('Unable to update message in browser storage.');
-      return;
+      return false;
     }
     setReplyError('');
-    setLoadedThread({ slug: selectedCourse.slug, list: result.messages });
+    if (selectedSlugRef.current === targetSlug) {
+      setLoadedThread({ slug: targetSlug, list: result.messages });
+    }
+    return true;
   }
 
   async function handleDeleteAdminMessage(id: string) {
-    if (!selectedCourse) return;
+    const targetSlug = selectedCourse?.slug;
+    const targetName = selectedCourse?.name;
+    if (!targetSlug || !targetName) return;
     if (!(await verifyAdminSession())) {
       setReplyError('Admin session expired. Please sign in again.');
       return;
     }
-    const result = deleteCourseMessage(selectedCourse.slug, selectedCourse.name, id);
+    const result = deleteCourseMessage(targetSlug, targetName, id);
     if (!result.ok) {
       setReplyError('Unable to delete message from browser storage.');
       return;
     }
     setReplyError('');
-    setLoadedThread({ slug: selectedCourse.slug, list: result.messages });
-    setCountsBySlug((prev) => ({ ...prev, [selectedCourse.slug]: result.messages.length }));
+    setCountsBySlug((prev) => ({ ...prev, [targetSlug]: result.messages.length }));
+    if (selectedSlugRef.current === targetSlug) {
+      setLoadedThread({ slug: targetSlug, list: result.messages });
+    }
   }
 
   if (!checkedSession) {
@@ -406,6 +428,11 @@ export function AdminDashboard() {
             </span>
           </div>
           <div className="adm-top-actions">
+            {signOutError ? (
+              <span className="text-xs font-medium text-red-500" role="alert">
+                {signOutError}
+              </span>
+            ) : null}
             <AnimatedThemeToggler />
             <button type="button" className="button button-outline" onClick={handleLock}>
               <LogOut size={15} aria-hidden="true" />

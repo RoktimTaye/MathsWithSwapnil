@@ -31,7 +31,7 @@ export function loadCourseMessages(slug: string, courseName: string): CourseMess
     const raw = localStorage.getItem(getCourseMessengerStorageKey(slug));
     if (!raw) return defaultMessages(courseName);
     const parsed = JSON.parse(raw) as CourseMessage[];
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : defaultMessages(courseName);
+    return Array.isArray(parsed) ? parsed : defaultMessages(courseName);
   } catch {
     return defaultMessages(courseName);
   }

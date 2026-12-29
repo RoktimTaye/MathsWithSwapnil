@@ -470,9 +470,9 @@ html:not(.dark) .adm-mark-invert {
   border: var(--rule-hair) solid var(--color-rule-2);
   border-radius: var(--radius-card);
   overflow: hidden;
-  background: var(--color-accent);
+  background: radial-gradient(circle at 28% 35%, #b80000 0%, #6b0000 100%);
 }
-.shery-deck-img { object-fit: cover; object-position: 74% center; transition: transform var(--dur-long) var(--ease-out); }
+.shery-deck-img { object-fit: cover; object-position: 82% center; transition: transform var(--dur-long) var(--ease-out); }
 .shery-deck-media:hover .shery-deck-img { transform: scale(1.04); }
 .shery-deck-overlay {
   position: absolute;
@@ -841,15 +841,57 @@ html:not(.dark) .adm-mark-invert {
   aspect-ratio: 16 / 10;
   border-radius: var(--radius-sm);
   overflow: hidden;
-  opacity: 0.22;
-  filter: blur(1px);
+  opacity: 0.38;
   border: var(--rule-hair) solid var(--color-rule-2);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.28);
+  will-change: transform;
 }
-.closing-float-card img { object-fit: cover; }
-.closing-float-card.c1 { top: 14%; left: 6%; transform: rotate(-7deg); }
-.closing-float-card.c2 { top: 18%; right: 8%; transform: rotate(6deg); }
-.closing-float-card.c3 { bottom: 16%; left: 11%; transform: rotate(5deg); }
-.closing-float-card.c4 { bottom: 14%; right: 10%; transform: rotate(-6deg); }
+.closing-float-card img {
+  object-fit: cover;
+  transform: scale(1.06);
+}
+.closing-float-card.c1 {
+  top: 14%;
+  left: 6%;
+  --rot: -7deg;
+  transform: rotate(var(--rot));
+}
+.closing-float-card.c2 {
+  top: 18%;
+  right: 8%;
+  --rot: 6deg;
+  transform: rotate(var(--rot));
+}
+.closing-float-card.c3 {
+  bottom: 16%;
+  left: 11%;
+  --rot: 5deg;
+  transform: rotate(var(--rot));
+}
+.closing-float-card.c4 {
+  bottom: 14%;
+  right: 10%;
+  --rot: -6deg;
+  transform: rotate(var(--rot));
+}
+.closing-float-card.c1 img { animation: closingFloatA 6.5s ease-in-out infinite alternate; }
+.closing-float-card.c2 img { animation: closingFloatB 7.8s ease-in-out -1.5s infinite alternate; }
+.closing-float-card.c3 img { animation: closingFloatB 7.2s ease-in-out -3s infinite alternate; }
+.closing-float-card.c4 img { animation: closingFloatA 7.6s ease-in-out -2s infinite alternate; }
+@keyframes closingFloatA {
+  0% { transform: scale(1.08) translate3d(0, 0, 0); }
+  100% { transform: scale(1.08) translate3d(6px, -12px, 0); }
+}
+@keyframes closingFloatB {
+  0% { transform: scale(1.08) translate3d(0, 0, 0); }
+  100% { transform: scale(1.08) translate3d(-6px, -10px, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .closing-float-card img {
+    animation: none;
+    transform: scale(1.04);
+  }
+}
 .shery-closing-inner { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--space-md); }
 .shery-closing h2 { font-size: clamp(2.1rem, 4.4vw, 3.5rem); max-width: 17ch; color: var(--color-ink); line-height: 1.1; }
 .shery-closing p { color: var(--color-muted); font-size: var(--text-lead); max-width: 48ch; }
@@ -1428,7 +1470,8 @@ html:not(.dark) .adm-mark-invert {
   .shery-deck-banner { flex-direction: column; align-items: flex-start; padding: 14px; gap: 10px; }
   .shery-deck-banner p { font-size: 1rem; }
   .shery-deck-stat { padding: 14px; gap: 6px; }
-  .shery-deck-media { min-height: 210px; }
+  .shery-deck-media { min-height: 250px; }
+  .shery-deck-img { object-fit: contain; object-position: right bottom; }
   .shery-hero-inner { padding-block: 32px 24px; gap: 14px; }
   .shery-hero h1 { font-size: clamp(1.95rem, 8.2vw, 2.6rem); line-height: 1.08; }
   .shery-hero-lead { font-size: 0.92rem; }

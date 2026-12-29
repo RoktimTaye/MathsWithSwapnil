@@ -1,6 +1,6 @@
 'use client';
 
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
 import { useState } from 'react';
 import { faqItems } from '@/content/site';
 
@@ -101,11 +101,9 @@ export function Faq() {
 
         return (
           <div key={q} className="flex items-start gap-0">
-            <motion.div
-              layout={!reduceMotion}
-              transition={{ type: 'spring', stiffness: 300, damping: 28 }}
-              className={`min-w-0 flex-1 border border-black/10 bg-[#f7f6f2] text-[#141416] transition-[border-radius] ${
-                isOpen ? 'rounded-[32px]' : 'rounded-full'
+            <div
+              className={`min-w-0 flex-1 border border-black/10 bg-[#f7f6f2] text-[#141416] transition-[border-radius] duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+                isOpen ? 'rounded-[28px]' : 'rounded-[34px] sm:rounded-[39px]'
               }`}
             >
               <h3 className="m-0">
@@ -122,40 +120,34 @@ export function Faq() {
                 </button>
               </h3>
 
-              <AnimatePresence initial={false}>
-                {isOpen ? (
-                  <motion.div
-                    id={panelId}
-                    initial={reduceMotion ? false : { opacity: 0, height: 0 }}
-                    animate={reduceMotion ? { opacity: 1 } : { opacity: 1, height: 'auto' }}
-                    exit={reduceMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
-                    transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-                    className="overflow-hidden"
-                  >
-                    <div className="grid items-center gap-6 px-7 pt-2 pb-8 sm:grid-cols-[152px_minmax(0,1fr)] sm:px-9 sm:pb-9">
-                      <motion.div
-                        initial={reduceMotion ? false : { scale: 0.25, opacity: 0 }}
-                        animate={{ scale: 1, opacity: 1 }}
-                        exit={reduceMotion ? undefined : { scale: 0.35, opacity: 0 }}
-                        transition={{ type: 'spring', stiffness: 260, damping: 20 }}
-                        className="mx-auto flex h-32 w-32 items-center justify-center rounded-full bg-[#0d0d10] sm:h-36 sm:w-36"
-                      >
-                        <FaqIllustration index={index} />
-                      </motion.div>
-
-                      <motion.p
-                        initial={reduceMotion ? false : { opacity: 0, y: 8 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.25, delay: 0.08 }}
-                        className="text-sm leading-relaxed text-[#4b5563] sm:text-base"
-                      >
-                        {a}
-                      </motion.p>
+              <div
+                id={panelId}
+                aria-hidden={!isOpen}
+                className={`grid transition-[grid-template-rows,opacity] duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+                  isOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+                }`}
+              >
+                <div className="overflow-hidden">
+                  <div className="grid items-center gap-6 px-7 pt-2 pb-8 sm:grid-cols-[152px_minmax(0,1fr)] sm:px-9 sm:pb-9">
+                    <div
+                      className={`mx-auto flex h-32 w-32 items-center justify-center rounded-full bg-[#0d0d10] transition-[transform,opacity] duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none sm:h-36 sm:w-36 ${
+                        isOpen ? 'scale-100 opacity-100' : 'scale-75 opacity-0'
+                      }`}
+                    >
+                      <FaqIllustration index={index} />
                     </div>
-                  </motion.div>
-                ) : null}
-              </AnimatePresence>
-            </motion.div>
+
+                    <p
+                      className={`text-sm leading-relaxed text-[#4b5563] transition-[transform,opacity] duration-[320ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none sm:text-base ${
+                        isOpen ? 'translate-y-0 opacity-100 delay-75' : 'translate-y-2 opacity-0'
+                      }`}
+                    >
+                      {a}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
 
             <motion.button
               type="button"
