@@ -29,6 +29,13 @@
       "when": 1798429384967,
       "tag": "0003_mean_fixer",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798513170136,
+      "tag": "0004_jazzy_maestro",
+      "breakpoints": true
     }
   ]
 }

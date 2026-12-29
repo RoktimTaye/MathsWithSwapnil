@@ -1,8 +1,11 @@
+import crypto from 'node:crypto';
 import type http from 'node:http';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb } from '../db/index.js';
-import { courses, enrollments, orders, payments, webhookEvents } from '../db/schema.js';
+import { enrollments, payments, webhookEvents } from '../db/schema.js';
+import { getWpDb } from '../db/wp-index.js';
+import { courses, orders } from '../db/wp-schema.js';
 import { getRazorpayConfig } from '../env.js';
 import { requireAuth } from '../lib/auth.js';
 import { HttpError, readJsonBody, readRawBody, sendJson } from '../lib/http.js';
@@ -17,7 +20,7 @@ const DEFAULT_VALIDITY_DAYS = 30;
 const WEBHOOK_MAX_BYTES = 256 * 1024; // 256 KB
 
 const createOrderSchema = z.object({
-  courseId: z.string().uuid(),
+  courseId: z.string().trim().min(1).max(64).regex(/^[a-zA-Z0-9_-]+$/),
 });
 
 const verifyPaymentSchema = z.object({
@@ -64,9 +67,10 @@ async function captureAndExtendEnrollment(params: {
   rawEvent?: unknown;
 }): Promise<Date> {
   const db = getDb(false);
+  const wpDb = getWpDb();
   const now = new Date();
 
-  const existingOrder = await db
+  const existingOrder = await wpDb
     .select({ status: orders.status })
     .from(orders)
     .where(eq(orders.id, params.orderId))
@@ -96,9 +100,9 @@ async function captureAndExtendEnrollment(params: {
     return existingEnrollment[0].currentPeriodEnd;
   }
 
-  await db.update(orders).set({ status: 'paid' }).where(eq(orders.id, params.orderId));
+  await wpDb.update(orders).set({ status: 'paid' }).where(eq(orders.id, params.orderId));
 
-  const courseRows = await db
+  const courseRows = await wpDb
     .select({ validityDays: courses.validityDays })
     .from(courses)
     .where(eq(courses.id, params.courseId))
@@ -143,8 +147,8 @@ export async function handlePaymentsRoute(
       throw new HttpError(400, 'Invalid courseId');
     }
 
-    const db = getDb(false);
-    const rows = await db
+    const wpDb = getWpDb();
+    const rows = await wpDb
       .select({
         id: courses.id,
         priceInr: courses.priceInr,
@@ -174,7 +178,8 @@ export async function handlePaymentsRoute(
       notes: { userId: user.id, courseId: course.id },
     });
 
-    await db.insert(orders).values({
+    await wpDb.insert(orders).values({
+      id: crypto.randomUUID(),
       userId: user.id,
       courseId: course.id,
       razorpayOrderId: razorpayOrder.id,
@@ -202,8 +207,8 @@ export async function handlePaymentsRoute(
     }
 
     const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = parsed.data;
-    const db = getDb(false);
-    const rows = await db
+    const wpDb = getWpDb();
+    const rows = await wpDb
       .select({
         id: orders.id,
         userId: orders.userId,
@@ -284,7 +289,8 @@ export async function handlePaymentsRoute(
     if (eventType === 'payment.captured') {
       const entity = event.payload?.payment?.entity;
       if (entity?.id && entity.order_id) {
-        const orderRows = await db
+        const wpDb = getWpDb();
+        const orderRows = await wpDb
           .select({ id: orders.id, userId: orders.userId, courseId: orders.courseId })
           .from(orders)
           .where(eq(orders.razorpayOrderId, entity.order_id))
@@ -306,7 +312,8 @@ export async function handlePaymentsRoute(
     } else if (eventType === 'payment.failed') {
       const orderId = event.payload?.payment?.entity?.order_id;
       if (orderId) {
-        await db
+        const wpDb = getWpDb();
+        await wpDb
           .update(orders)
           .set({ status: 'failed' })
           .where(and(eq(orders.razorpayOrderId, orderId), eq(orders.status, 'created')));
@@ -321,7 +328,8 @@ export async function handlePaymentsRoute(
           .limit(1);
         const orderId = paymentRows[0]?.orderId;
         if (orderId) {
-          await db.update(orders).set({ status: 'refunded' }).where(eq(orders.id, orderId));
+          const wpDb = getWpDb();
+          await wpDb.update(orders).set({ status: 'refunded' }).where(eq(orders.id, orderId));
           await db
             .update(enrollments)
             .set({ status: 'revoked' })
@@ -342,24 +350,35 @@ export async function handlePaymentsRoute(
     const rows = await db
       .select({
         courseId: enrollments.courseId,
-        courseTitle: courses.title,
-        courseSlug: courses.slug,
         status: enrollments.status,
         currentPeriodEnd: enrollments.currentPeriodEnd,
         enrolledAt: enrollments.enrolledAt,
       })
       .from(enrollments)
-      .innerJoin(courses, eq(enrollments.courseId, courses.id))
       .where(eq(enrollments.userId, user.id));
 
+    const courseIds = [...new Set(rows.map((r) => r.courseId))];
+    const courseMap = new Map<string, { title: string; slug: string }>();
+    if (courseIds.length > 0) {
+      const wpDb = getWpDb();
+      const wpCourses = await wpDb
+        .select({ id: courses.id, title: courses.title, slug: courses.slug })
+        .from(courses)
+        .where(inArray(courses.id, courseIds));
+      for (const c of wpCourses) {
+        courseMap.set(c.id, { title: c.title, slug: c.slug });
+      }
+    }
+
     const subscriptions = rows.map((row) => {
+      const courseMeta = courseMap.get(row.courseId);
       const endMs = row.currentPeriodEnd?.getTime() ?? 0;
       const active = row.status === 'active' && endMs > now.getTime();
       const daysRemaining = active ? Math.ceil((endMs - now.getTime()) / (24 * 60 * 60 * 1000)) : 0;
       return {
         courseId: row.courseId,
-        courseSlug: row.courseSlug,
-        courseTitle: row.courseTitle,
+        courseSlug: courseMeta?.slug ?? null,
+        courseTitle: courseMeta?.title ?? null,
         status: row.status,
         active,
         currentPeriodEnd: row.currentPeriodEnd?.toISOString() ?? null,

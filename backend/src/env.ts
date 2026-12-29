@@ -31,6 +31,16 @@ const envSchema = z.object({
       'DIRECT_URL must be a valid Postgres connection string'
     )
     .optional(),
+  WP_DB_HOST: z.string().min(1).optional(),
+  WP_DB_PORT: z.coerce.number().int().positive().max(65535).default(3306),
+  WP_DB_USER: z.string().min(1).optional(),
+  WP_DB_PASSWORD: z.string().min(1).optional(),
+  WP_DB_NAME: z.string().min(1).optional(),
+  WP_DB_PREFIX: z
+    .string()
+    .regex(/^[a-zA-Z0-9_]+$/, 'WP_DB_PREFIX may only contain letters, numbers, and underscores')
+    .default('wp_'),
+  WP_DB_SSL: z.enum(['true', 'false']).default('false'),
   RAZORPAY_KEY_ID: z.string().min(1).optional(),
   RAZORPAY_KEY_SECRET: z.string().min(1).optional(),
   RAZORPAY_WEBHOOK_SECRET: z.string().min(1).optional(),

@@ -2,11 +2,13 @@ import type http from 'node:http';
 import { and, asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb } from '../db/index.js';
-import { courses, enrollments, lessons, modules } from '../db/schema.js';
+import { enrollments } from '../db/schema.js';
+import { getWpDb } from '../db/wp-index.js';
+import { courses, lessons, modules } from '../db/wp-schema.js';
 import { getOptionalUser, requireRole, type AuthUser } from '../lib/auth.js';
 import { HttpError, readJsonBody, sendJson } from '../lib/http.js';
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const WP_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 const SLUG_RE = /^[a-z0-9-]+$/i;
 
 const updateCourseAdminSchema = z
@@ -50,7 +52,7 @@ export async function handleCoursesRoute(
 
     await requireRole(req, 'admin');
     const courseId = adminMatch[1];
-    if (!courseId || !UUID_RE.test(courseId)) {
+    if (!courseId || !WP_ID_RE.test(courseId)) {
       throw new HttpError(400, 'Invalid course id');
     }
 
@@ -60,8 +62,8 @@ export async function handleCoursesRoute(
       throw new HttpError(400, parsed.error.issues[0]?.message || 'Invalid update payload');
     }
 
-    const db = getDb(false);
-    const updated = await db
+    const wpDb = getWpDb();
+    await wpDb
       .update(courses)
       .set({
         ...(parsed.data.priceInr !== undefined ? { priceInr: parsed.data.priceInr } : {}),
@@ -70,15 +72,20 @@ export async function handleCoursesRoute(
           : {}),
         updatedAt: new Date(),
       })
-      .where(eq(courses.id, courseId))
-      .returning({
+      .where(eq(courses.id, courseId));
+
+    const updated = await wpDb
+      .select({
         id: courses.id,
         slug: courses.slug,
         title: courses.title,
         priceInr: courses.priceInr,
         validityDays: courses.validityDays,
         updatedAt: courses.updatedAt,
-      });
+      })
+      .from(courses)
+      .where(eq(courses.id, courseId))
+      .limit(1);
 
     if (!updated[0]) {
       throw new HttpError(404, 'Course not found');
@@ -91,8 +98,8 @@ export async function handleCoursesRoute(
   if (method !== 'GET') return false;
 
   if (pathname === '/api/courses') {
-    const db = getDb(false);
-    const list = await db
+    const wpDb = getWpDb();
+    const list = await wpDb
       .select({
         id: courses.id,
         slug: courses.slug,
@@ -125,8 +132,8 @@ export async function handleCoursesRoute(
       return true;
     }
 
-    const db = getDb(false);
-    const courseRows = await db
+    const wpDb = getWpDb();
+    const courseRows = await wpDb
       .select({
         id: courses.id,
         slug: courses.slug,
@@ -158,7 +165,7 @@ export async function handleCoursesRoute(
     const enrolled = await hasCourseAccess(user, course.id);
 
     const [courseModules, courseLessons] = await Promise.all([
-      db
+      wpDb
         .select({
           id: modules.id,
           title: modules.title,
@@ -167,7 +174,7 @@ export async function handleCoursesRoute(
         .from(modules)
         .where(eq(modules.courseId, course.id))
         .orderBy(asc(modules.sortOrder)),
-      db
+      wpDb
         .select({
           id: lessons.id,
           moduleId: lessons.moduleId,
@@ -210,13 +217,13 @@ export async function handleCoursesRoute(
   if (lessonMatch) {
     const slug = lessonMatch[1];
     const lessonId = lessonMatch[2];
-    if (!slug || !SLUG_RE.test(slug) || !lessonId || !UUID_RE.test(lessonId)) {
+    if (!slug || !SLUG_RE.test(slug) || !lessonId || !WP_ID_RE.test(lessonId)) {
       sendJson(res, 404, { error: 'Lesson not found' });
       return true;
     }
 
-    const db = getDb(false);
-    const rows = await db
+    const wpDb = getWpDb();
+    const rows = await wpDb
       .select({
         id: lessons.id,
         courseId: lessons.courseId,

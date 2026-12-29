@@ -1,7 +1,10 @@
+import crypto from 'node:crypto';
 import type http from 'node:http';
 import { and, eq, gt } from 'drizzle-orm';
 import { getDb } from '../db/index.js';
-import { profiles, sessions } from '../db/schema.js';
+import { profiles } from '../db/schema.js';
+import { getWpDb } from '../db/wp-index.js';
+import { sessions } from '../db/wp-schema.js';
 import { generateToken, hashToken } from './crypto.js';
 import { buildCookie, clearCookie, HttpError, parseCookies } from './http.js';
 
@@ -24,13 +27,14 @@ export function getSessionTtlSec(): number {
 }
 
 export async function createSession(userId: string): Promise<{ cookie: string }> {
-  const db = getDb(false);
+  const wpDb = getWpDb();
   const rawToken = generateToken();
   const tokenHash = hashToken(rawToken);
   const ttlSec = getSessionTtlSec();
   const expiresAt = new Date(Date.now() + ttlSec * 1000);
 
-  await db.insert(sessions).values({
+  await wpDb.insert(sessions).values({
+    id: crypto.randomUUID(),
     userId,
     tokenHash,
     expiresAt,
@@ -42,8 +46,8 @@ export async function createSession(userId: string): Promise<{ cookie: string }>
 export async function destroySession(req: http.IncomingMessage): Promise<string> {
   const rawToken = parseCookies(req.headers.cookie)[SESSION_COOKIE_NAME];
   if (rawToken) {
-    const db = getDb(false);
-    await db.delete(sessions).where(eq(sessions.tokenHash, hashToken(rawToken)));
+    const wpDb = getWpDb();
+    await wpDb.delete(sessions).where(eq(sessions.tokenHash, hashToken(rawToken)));
   }
   return clearCookie(SESSION_COOKIE_NAME);
 }
@@ -52,8 +56,18 @@ export async function getOptionalUser(req: http.IncomingMessage): Promise<AuthUs
   const rawToken = parseCookies(req.headers.cookie)[SESSION_COOKIE_NAME];
   if (!rawToken) return null;
 
-  const db = getDb(false);
+  const wpDb = getWpDb();
   const now = new Date();
+  const sessionRows = await wpDb
+    .select({ userId: sessions.userId })
+    .from(sessions)
+    .where(and(eq(sessions.tokenHash, hashToken(rawToken)), gt(sessions.expiresAt, now)))
+    .limit(1);
+
+  const session = sessionRows[0];
+  if (!session) return null;
+
+  const db = getDb(false);
   const rows = await db
     .select({
       id: profiles.id,
@@ -61,9 +75,8 @@ export async function getOptionalUser(req: http.IncomingMessage): Promise<AuthUs
       fullName: profiles.fullName,
       role: profiles.role,
     })
-    .from(sessions)
-    .innerJoin(profiles, eq(sessions.userId, profiles.id))
-    .where(and(eq(sessions.tokenHash, hashToken(rawToken)), gt(sessions.expiresAt, now)))
+    .from(profiles)
+    .where(eq(profiles.id, session.userId))
     .limit(1);
 
   const user = rows[0];
