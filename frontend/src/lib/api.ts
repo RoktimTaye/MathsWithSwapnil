@@ -184,3 +184,59 @@ export const subscriptionApi = {
       '/api/subscription/status'
     )
 };
+
+export type CourseNoteFolder = {
+  slug: string;
+  name: string;
+  count: number;
+};
+
+export type CourseNoteItem = {
+  id: string;
+  courseSlug: string;
+  folderName: string;
+  title: string;
+  pageCount: number | null;
+  updatedAt?: string;
+};
+
+export const notesApi = {
+  list: () =>
+    apiFetch<{ folders: CourseNoteFolder[]; notes: CourseNoteItem[] }>('/api/notes'),
+  get: (id: string) =>
+    apiFetch<{ note: CourseNoteItem }>(`/api/notes/${encodeURIComponent(id)}`),
+  pageImageUrl: (id: string, page: number) =>
+    `${API_URL}/api/notes/${encodeURIComponent(id)}/page/${page}`,
+  upload: async (params: {
+    courseSlug: string;
+    folderName: string;
+    title: string;
+    file: File;
+  }): Promise<{ note: CourseNoteItem }> => {
+    const qs = new URLSearchParams({
+      courseSlug: params.courseSlug,
+      folderName: params.folderName,
+      title: params.title
+    });
+    const res = await fetch(`${API_URL}/api/admin/notes/upload?${qs.toString()}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/pdf' },
+      body: params.file,
+      credentials: 'include',
+      cache: 'no-store'
+    });
+    const isJson = res.headers.get('content-type')?.includes('application/json');
+    const data = isJson ? await res.json() : null;
+    if (!res.ok) {
+      const message =
+        (data && typeof data.error === 'string' && data.error) ||
+        `Upload failed (${res.status})`;
+      throw new ApiError(res.status, message);
+    }
+    return data as { note: CourseNoteItem };
+  },
+  delete: (id: string) =>
+    apiFetch<{ ok: boolean; id: string }>(`/api/admin/notes/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    })
+};

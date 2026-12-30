@@ -3,13 +3,13 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowLeft, ArrowUpRight, BookOpen, Eye, EyeOff, LayoutDashboard, Lock, LogOut, Mail, MessageSquare } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, BookOpen, Eye, EyeOff, LayoutDashboard, Lock, LogOut, Mail, MessageSquare, Trash2 } from 'lucide-react';
 import { AnimatedThemeToggler } from '@/components/ui/animated-theme-toggler';
 import { CourseChatPanel } from '@/components/ui/CourseChatPanel';
 import { LoaderThree } from '@/components/ui/loader';
 import { Sidebar, SidebarBody, SidebarButton, SidebarLink } from '@/components/ui/sidebar';
 import { subjects, type Subject } from '@/content/site';
-import { ApiError, authApi, coursesApi, type AuthUser, type BackendCourse } from '@/lib/api';
+import { ApiError, authApi, coursesApi, notesApi, type AuthUser, type BackendCourse, type CourseNoteItem } from '@/lib/api';
 import { mapBackendCourseToSubject } from '@/lib/courses';
 import { appendCourseMessage, createCourseMessage, deleteCourseMessage, editCourseMessage, loadCourseMessages, type CourseMessage } from '@/lib/course-messenger';
 
@@ -35,6 +35,11 @@ export function AdminDashboard() {
   const [draftsBySlug, setDraftsBySlug] = useState<Record<string, string>>({});
   const [replyError, setReplyError] = useState('');
   const [signOutError, setSignOutError] = useState('');
+  const [uploadingSlug, setUploadingSlug] = useState<string | null>(null);
+  const [uploadStatusBySlug, setUploadStatusBySlug] = useState<Record<string, { ok: boolean; text: string }>>({});
+  const [noteTitleBySlug, setNoteTitleBySlug] = useState<Record<string, string>>({});
+  const [notesBySlug, setNotesBySlug] = useState<Record<string, CourseNoteItem[]>>({});
+  const [deletingNoteId, setDeletingNoteId] = useState<string | null>(null);
 
   const selectedCourse = adminCourses.find((s) => s.slug === selectedSlug) ?? adminCourses[0];
   const selectedSlugRef = useRef<string | undefined>(selectedCourse?.slug);
@@ -91,6 +96,19 @@ export function AdminDashboard() {
       .catch(() => {
         // Keep current courses if backend is temporarily unreachable
       });
+    notesApi
+      .list()
+      .then((res) => {
+        if (cancelled) return;
+        const grouped: Record<string, CourseNoteItem[]> = {};
+        for (const n of res.notes ?? []) {
+          const key = n.courseSlug.toLowerCase();
+          if (!grouped[key]) grouped[key] = [];
+          grouped[key].push(n);
+        }
+        setNotesBySlug(grouped);
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -139,6 +157,73 @@ export function AdminDashboard() {
       );
     } finally {
       setAuthLoading(false);
+    }
+  }
+
+  async function handleUploadCoursePdf(courseSlug: string, courseName: string, file: File | null) {
+    if (!file) return;
+    setUploadingSlug(courseSlug);
+    setUploadStatusBySlug((prev) => ({
+      ...prev,
+      [courseSlug]: { ok: true, text: 'Uploading PDF to Drive...' }
+    }));
+    const customTitle = (noteTitleBySlug[courseSlug] ?? '').trim();
+    const title = customTitle || file.name.replace(/\.pdf$/i, '') || 'Course Notes';
+    try {
+      const uploadedRes = await notesApi.upload({
+        courseSlug,
+        folderName: courseName,
+        title,
+        file
+      });
+      setNoteTitleBySlug((prev) => ({ ...prev, [courseSlug]: '' }));
+      setNotesBySlug((prev) => {
+        const key = courseSlug.toLowerCase();
+        const current = prev[key] ?? [];
+        return { ...prev, [key]: [...current, uploadedRes.note] };
+      });
+      setUploadStatusBySlug((prev) => ({
+        ...prev,
+        [courseSlug]: { ok: true, text: `Uploaded "${title}"` }
+      }));
+    } catch (err) {
+      setUploadStatusBySlug((prev) => ({
+        ...prev,
+        [courseSlug]: {
+          ok: false,
+          text: err instanceof ApiError ? err.message : 'PDF upload failed.'
+        }
+      }));
+    } finally {
+      setUploadingSlug(null);
+    }
+  }
+
+  async function handleDeleteCoursePdf(courseSlug: string, note: CourseNoteItem) {
+    setDeletingNoteId(note.id);
+    try {
+      await notesApi.delete(note.id);
+      setNotesBySlug((prev) => {
+        const key = courseSlug.toLowerCase();
+        return {
+          ...prev,
+          [key]: (prev[key] ?? []).filter((n) => n.id !== note.id)
+        };
+      });
+      setUploadStatusBySlug((prev) => ({
+        ...prev,
+        [courseSlug]: { ok: true, text: `Deleted "${note.title}"` }
+      }));
+    } catch (err) {
+      setUploadStatusBySlug((prev) => ({
+        ...prev,
+        [courseSlug]: {
+          ok: false,
+          text: err instanceof ApiError ? err.message : 'Unable to delete PDF.'
+        }
+      }));
+    } finally {
+      setDeletingNoteId(null);
     }
   }
 
@@ -507,13 +592,80 @@ export function AdminDashboard() {
             {adminCourses.map((s) => {
               const raw = backendCourses.find((c) => c.slug === s.slug);
               const count = raw?.lessonsCount ?? s.modules.length;
+              const uploadState = uploadStatusBySlug[s.slug];
+              const isUploading = uploadingSlug === s.slug;
               return (
-                <Link key={s.slug} href={`/courses/${s.slug}`} className="adm-item-card">
-                  <span className="adm-tag is-red">{s.tag}</span>
-                  <strong>{s.name}</strong>
-                  <p>{s.detail}</p>
-                  <small className="num">₹{s.price}{s.originalPrice > s.price ? ` (was ₹${s.originalPrice})` : ''} · {count} lectures</small>
-                </Link>
+                <div key={s.slug} className="adm-item-card flex flex-col gap-3">
+                  <Link href={`/courses/${s.slug}`} className="flex flex-col gap-1.5">
+                    <span className="adm-tag is-red w-fit">{s.tag}</span>
+                    <strong>{s.name}</strong>
+                    <p>{s.detail}</p>
+                    <small className="num">₹{s.price}{s.originalPrice > s.price ? ` (was ₹${s.originalPrice})` : ''} · {count} lectures</small>
+                  </Link>
+                  <div className="mt-1 border-t border-[var(--color-rule)] pt-3 space-y-2">
+                    <p className="text-xs font-semibold text-[var(--color-ink)]">Upload Course Notes PDF</p>
+                    <input
+                      type="text"
+                      value={noteTitleBySlug[s.slug] ?? ''}
+                      onChange={(e) =>
+                        setNoteTitleBySlug((prev) => ({ ...prev, [s.slug]: e.target.value }))
+                      }
+                      placeholder="Note title (optional)"
+                      className="h-9 w-full rounded-lg border border-[var(--color-rule-2)] bg-[var(--color-paper)] px-2.5 text-xs text-[var(--color-ink)]"
+                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="button button-outline cursor-pointer !min-h-0 !px-3 !py-1.5 text-xs">
+                        <span>{isUploading ? 'Uploading...' : 'Select PDF'}</span>
+                        <input
+                          type="file"
+                          accept="application/pdf,.pdf"
+                          disabled={isUploading}
+                          className="sr-only"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0] ?? null;
+                            e.target.value = '';
+                            void handleUploadCoursePdf(s.slug, s.name, file);
+                          }}
+                        />
+                      </label>
+                      <Link href="/notes" className="text-xs font-semibold text-[var(--color-accent)] underline underline-offset-4">
+                        View Notes
+                      </Link>
+                    </div>
+                    {uploadState ? (
+                      <p
+                        className={`text-xs font-medium ${uploadState.ok ? 'text-emerald-500' : 'text-red-500'}`}
+                        role="status"
+                      >
+                        {uploadState.text}
+                      </p>
+                    ) : null}
+                    {(notesBySlug[s.slug.toLowerCase()] ?? []).length > 0 ? (
+                      <ul className="space-y-1.5 pt-1">
+                        {(notesBySlug[s.slug.toLowerCase()] ?? []).map((note) => (
+                          <li key={note.id} className="flex items-center justify-between gap-2 text-xs text-[var(--color-muted)]">
+                            <Link href={`/notes/${note.id}`} className="truncate hover:text-[var(--color-ink)]">
+                              • {note.title}
+                            </Link>
+                            <div className="flex shrink-0 items-center gap-2">
+                              {note.pageCount ? <span className="num">{note.pageCount}p</span> : null}
+                              <button
+                                type="button"
+                                disabled={deletingNoteId === note.id}
+                                onClick={() => void handleDeleteCoursePdf(s.slug, note)}
+                                aria-label={`Delete ${note.title}`}
+                                className="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-red-500 transition-colors hover:bg-red-500/10 disabled:opacity-40"
+                              >
+                                <Trash2 size={13} aria-hidden="true" />
+                                <span>{deletingNoteId === note.id ? '...' : 'Delete'}</span>
+                              </button>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </div>
+                </div>
               );
             })}
           </div>

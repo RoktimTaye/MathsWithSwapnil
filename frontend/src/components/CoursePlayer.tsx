@@ -6,7 +6,7 @@ import { CheckCircle2, FileText, Lock, MessageSquare, PlayCircle } from 'lucide-
 import { CourseChatPanel } from '@/components/ui/CourseChatPanel';
 import { adreLessons } from '@/content/adre-lessons';
 import type { Subject } from '@/content/site';
-import { authApi, coursesApi, subscriptionApi, type BackendLesson, type SubscriptionRecord } from '@/lib/api';
+import { authApi, coursesApi, notesApi, subscriptionApi, type BackendLesson, type CourseNoteItem, type SubscriptionRecord } from '@/lib/api';
 import { appendCourseMessage, createCourseMessage, deleteCourseMessage, editCourseMessage, getCourseMessengerStorageKey, loadCourseMessages, type CourseMessage } from '@/lib/course-messenger';
 
 const TOOL_TABS = ['video', 'notes', 'quiz', 'messenger'] as const;
@@ -178,6 +178,7 @@ export function CoursePlayer({
   const [subError, setSubError] = useState(false);
   const [subRetryKey, setSubRetryKey] = useState(0);
   const [subscription, setSubscription] = useState<SubscriptionRecord | null>(null);
+  const [courseNotes, setCourseNotes] = useState<CourseNoteItem[]>([]);
   const toolTabRefs = useRef<Record<ToolTab, HTMLButtonElement | null>>({
     video: null,
     notes: null,
@@ -198,6 +199,25 @@ export function CoursePlayer({
 
   useEffect(() => {
     let cancelled = false;
+    notesApi
+      .list()
+      .then((res) => {
+        if (cancelled) return;
+        const matched = (res.notes ?? []).filter(
+          (n) => n.courseSlug.toLowerCase() === subject.slug.toLowerCase()
+        );
+        setCourseNotes(matched);
+      })
+      .catch(() => {
+        if (!cancelled) setCourseNotes([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [subject.slug, subRetryKey]);
+
+  useEffect(() => {
+    let cancelled = false;
     authApi
       .me()
       .then((res) => {
@@ -212,6 +232,25 @@ export function CoursePlayer({
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    notesApi
+      .list()
+      .then((res) => {
+        if (cancelled) return;
+        const matched = (res.notes ?? []).filter(
+          (n) => n.courseSlug.toLowerCase() === subject.slug.toLowerCase()
+        );
+        setCourseNotes(matched);
+      })
+      .catch(() => {
+        if (!cancelled) setCourseNotes([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [subject.slug, subRetryKey]);
 
   useEffect(() => {
     let cancelled = false;
@@ -236,6 +275,25 @@ export function CoursePlayer({
       })
       .finally(() => {
         if (!cancelled) setSubChecked(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [subject.slug, subRetryKey]);
+
+  useEffect(() => {
+    let cancelled = false;
+    notesApi
+      .list()
+      .then((res) => {
+        if (cancelled) return;
+        const matched = (res.notes ?? []).filter(
+          (n) => n.courseSlug.toLowerCase() === subject.slug.toLowerCase()
+        );
+        setCourseNotes(matched);
+      })
+      .catch(() => {
+        if (!cancelled) setCourseNotes([]);
       });
     return () => {
       cancelled = true;
@@ -281,6 +339,25 @@ export function CoursePlayer({
   const hasActiveSubscription = Boolean(subscription?.active);
   const canWatchLesson = Boolean(activeLesson?.isFreePreview || hasActiveSubscription);
   const progressPct = Math.round((completedIds.length / Math.max(1, lessons.length)) * 100);
+
+  useEffect(() => {
+    let cancelled = false;
+    notesApi
+      .list()
+      .then((res) => {
+        if (cancelled) return;
+        const matched = (res.notes ?? []).filter(
+          (n) => n.courseSlug.toLowerCase() === subject.slug.toLowerCase()
+        );
+        setCourseNotes(matched);
+      })
+      .catch(() => {
+        if (!cancelled) setCourseNotes([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [subject.slug, subRetryKey]);
 
   useEffect(() => {
     let cancelled = false;
@@ -336,6 +413,25 @@ export function CoursePlayer({
   }, [canWatchLesson, activeLesson?.id, subject.slug, backendLessons, lessonRetryKey]);
 
   const canAccessActiveQuiz = Boolean(hasActiveSubscription || activeQuizMeta?.isFreePreview);
+
+  useEffect(() => {
+    let cancelled = false;
+    notesApi
+      .list()
+      .then((res) => {
+        if (cancelled) return;
+        const matched = (res.notes ?? []).filter(
+          (n) => n.courseSlug.toLowerCase() === subject.slug.toLowerCase()
+        );
+        setCourseNotes(matched);
+      })
+      .catch(() => {
+        if (!cancelled) setCourseNotes([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [subject.slug, subRetryKey]);
 
   useEffect(() => {
     let cancelled = false;
@@ -696,9 +792,43 @@ export function CoursePlayer({
                           __html: sanitizeLessonHtml(activeLessonDetail.contentHtml)
                         }}
                       />
-                    ) : !activeLessonDetail?.files?.length ? (
+                    ) : !activeLessonDetail?.files?.length && courseNotes.length === 0 ? (
                       <p>No notes uploaded for this lesson yet.</p>
                     ) : null}
+                    {courseNotes.length > 0 ? (
+                      <div className="mt-4 space-y-2 border-t border-[var(--color-rule)] pt-4">
+                        <p className="text-xs font-semibold text-[var(--color-ink)]">
+                          Course PDFs ({courseNotes.length})
+                        </p>
+                        <ul className="space-y-2">
+                          {courseNotes.map((note) => (
+                            <li key={note.id}>
+                              <Link
+                                href={`/notes/${note.id}`}
+                                className="flex items-center justify-between gap-3 rounded-lg border border-[var(--color-rule)] bg-[var(--color-paper)] px-3 py-2 text-sm transition-colors hover:border-[var(--color-accent)]"
+                              >
+                                <span className="inline-flex min-w-0 items-center gap-2 font-medium text-[var(--color-ink)]">
+                                  <FileText size={15} className="shrink-0 text-[var(--color-accent)]" aria-hidden="true" />
+                                  <span className="truncate">{note.title}</span>
+                                </span>
+                                <span className="shrink-0 text-xs font-semibold text-[var(--color-accent)]">
+                                  {note.pageCount ? `${note.pageCount}p · ` : ''}Read →
+                                </span>
+                              </Link>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+                    <div className="mt-4 border-t border-[var(--color-rule)] pt-3">
+                      <Link
+                        href="/notes"
+                        className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--color-accent)] underline underline-offset-4"
+                      >
+                        <FileText size={14} aria-hidden="true" />
+                        <span>Open Protected Course Notes Library →</span>
+                      </Link>
+                    </div>
                   </>
                 )}
               </div>

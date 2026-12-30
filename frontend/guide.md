@@ -77,7 +77,19 @@ Deploy `backend/` to your Node host (e.g., Render / Railway / VPS) with:
   - `RAZORPAY_KEY_ID=rzp_live_...`
   - `RAZORPAY_KEY_SECRET=<live-secret>`
   - `RAZORPAY_WEBHOOK_SECRET=<live-webhook-secret>`
+  - `FRONTEND_URL=https://mathswithswapnil.com`
+  - `GOOGLE_CLIENT_ID=<oauth-client-id>`
+  - `GOOGLE_CLIENT_SECRET=<oauth-client-secret>`
+  - `GOOGLE_REDIRECT_URI=https://api.mathswithswapnil.com/api/auth/google/callback`
+  - `GOOGLE_DRIVE_NOTES_FOLDER_ID=<restricted-drive-folder-id>`
+  - `GOOGLE_SERVICE_ACCOUNT_EMAIL=<service-account-email>`
+  - `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY="<rotated-private-key-with-\n-escapes>"`
+  - `NOTES_ALLOWED_EMAILS=<comma-separated-approved-emails>` (optional; enrolled students & admins also have access)
+  - `NOTES_ALLOWED_DOMAINS=<comma-separated-domains>` (optional)
 - Point Razorpay Dashboard Webhook URL to `https://api.mathswithswapnil.com/api/webhooks/razorpay` (using your live webhook secret).
+- In **Google Cloud Console**:
+  - Add `https://api.mathswithswapnil.com/api/auth/google/callback` to **Authorized redirect URIs** and `https://mathswithswapnil.com` to **Authorized JavaScript origins**, then publish the OAuth consent screen.
+  - Rotate/generate a fresh Service Account JSON key before production and share the restricted Drive folder with the service account email (**Editor** for Admin uploads, or **Viewer** for Drive-only).
 
 ### Step 4: Deploy Frontend (`dev-frontend`)
 Deploy `frontend/` to Vercel (root directory: `frontend`) with:
@@ -91,5 +103,6 @@ Deploy `frontend/` to Vercel (root directory: `frontend`) with:
 3. Verify live smoke checks:
    - `GET https://api.mathswithswapnil.com/api/health` → `200 OK` (`db: connected`)
    - `GET https://api.mathswithswapnil.com/api/courses` → returns published MasterStudy courses
-   - Test login, `/courses/[slug]`, Razorpay live checkout, and `/learn/[slug]` playback.
+   - `GET https://api.mathswithswapnil.com/api/notes` (signed out) → `401 Unauthorized`
+   - Test Google OAuth login, `/courses/[slug]`, Razorpay live checkout, `/learn/[slug]` playback, `/notes` + `/notes/[id]` watermarked PDF viewer, and `/adminswapnil` PDF upload/delete.
 4. Submit `https://mathswithswapnil.com/sitemap.xml` in Google Search Console.
