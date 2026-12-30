@@ -9,6 +9,7 @@ import { getCorsOrigin, HttpError, sendJson } from './lib/http.js';
 import { handleAuthRoute } from './routes/auth.js';
 import { handleContactRoute } from './routes/contact.js';
 import { handleCoursesRoute } from './routes/courses.js';
+import { handleNotesRoute } from './routes/notes.js';
 import { handlePaymentsRoute } from './routes/payments.js';
 const PORT = Number(process.env.PORT || 4000);
 const server = http.createServer(async (req, res) => {
@@ -51,6 +52,8 @@ const server = http.createServer(async (req, res) => {
         if (await handleContactRoute(req, res, method, url.pathname))
             return;
         if (await handleCoursesRoute(req, res, method, url.pathname))
+            return;
+        if (await handleNotesRoute(req, res, method, url.pathname))
             return;
         if (await handlePaymentsRoute(req, res, method, url.pathname))
             return;

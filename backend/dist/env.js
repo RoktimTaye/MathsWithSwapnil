@@ -41,6 +41,11 @@ const envSchema = z.object({
     GOOGLE_CLIENT_SECRET: z.string().min(1).optional(),
     GOOGLE_REDIRECT_URI: z.string().url().optional(),
     FRONTEND_URL: z.string().url().default('http://localhost:3000'),
+    GOOGLE_DRIVE_NOTES_FOLDER_ID: z.string().min(1).optional(),
+    GOOGLE_SERVICE_ACCOUNT_EMAIL: z.string().email().optional(),
+    GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY: z.string().min(1).optional(),
+    NOTES_ALLOWED_EMAILS: z.string().optional(),
+    NOTES_ALLOWED_DOMAINS: z.string().optional(),
 });
 let cached = null;
 export function getEnv() {

@@ -189,3 +189,19 @@ export const auditLog = pgTable('audit_log', {
   meta: jsonb('meta'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
+
+export const courseNotes = pgTable(
+  'course_notes',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    driveFileId: text('drive_file_id').notNull().unique(),
+    courseSlug: text('course_slug').notNull(),
+    folderName: text('folder_name').notNull(),
+    title: text('title').notNull(),
+    pageCount: integer('page_count'),
+    pdfData: text('pdf_data'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('course_notes_slug_idx').on(t.courseSlug)]
+);
