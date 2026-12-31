@@ -74,7 +74,7 @@ WP_DB_PASSWORD=...
 WP_DB_NAME=...
 WP_DB_PREFIX=wp_
 WP_DB_SSL=true
-WP_API_URL=https://cms.mathswithswapnil.com/wp-json
+WP_API_URL=https://cms.mathswithswapnil.com
 WP_API_USER=...
 WP_API_APP_PASSWORD=...
 
@@ -128,12 +128,13 @@ NEXT_PUBLIC_RAZORPAY_KEY_ID=rzp_live_...
    - **Authorized redirect URIs:** `https://api.mathswithswapnil.com/api/auth/google/callback`
 2. **Razorpay Dashboard**
    - Switch to **Live Mode** and update `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET`.
-   - Set Webhook URL to `https://api.mathswithswapnil.com/api/payments/webhook` for `payment.captured` and `order.paid` and copy `RAZORPAY_WEBHOOK_SECRET`.
+   - Set Webhook URL to `https://api.mathswithswapnil.com/api/webhooks/razorpay` for `payment.captured` and `order.paid` and copy `RAZORPAY_WEBHOOK_SECRET`.
 3. **Discord Developer Portal & Keep-Alive**
    - Reset `DISCORD_BOT_TOKEN` before production and ensure **Message Content Intent** remains ON.
-   - If hosting the backend on Render's free tier, add a free **UptimeRobot** HTTP monitor pinging `https://api.mathswithswapnil.com/health` every **5 minutes** so the server stays awake and the Discord bot receives thread replies immediately.
-4. **Brevo SMTP**
+   - If hosting the backend on Render's free tier, add a free **UptimeRobot** HTTP monitor pinging `https://api.mathswithswapnil.com/api/health` every **5 minutes** so the server stays awake and the Discord bot receives thread replies immediately.
+4. **Brevo SMTP (Requires Unblocked Port 587)**
    - Generate a fresh SMTP key for production. Optionally verify your `mathswithswapnil.com` domain in Brevo so `MAIL_FROM` can use `no-reply@mathswithswapnil.com`.
+   - **Important:** Render's free web services block outbound SMTP port `587` (an uptime monitor does not lift this restriction). Use a paid Render instance (or a host that allows outbound SMTP), or switch `mailer.ts` to Brevo's HTTPS API (`https://api.brevo.com/v3/smtp/email` over port `443`) before running on a free tier.
 5. **Test Account Cleanup (Optional)**
    - Remove the local test user `discordtest@mathswithswapnil.com` from Neon `profiles` if using the same database in production.
 

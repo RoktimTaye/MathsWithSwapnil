@@ -36,6 +36,15 @@ export function loadLastReceipt(): PaymentReceiptData | null {
   }
 }
 
+export function clearLastReceipt(): void {
+  if (typeof window === "undefined") return;
+  try {
+    sessionStorage.removeItem(RECEIPT_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, "&amp;")

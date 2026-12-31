@@ -1,3 +1,5 @@
+import { clearLastReceipt } from '@/lib/receipt';
+
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000').replace(/\/$/, '');
 
 export type AuthUser = {
@@ -132,10 +134,12 @@ export const authApi = {
       method: 'POST',
       body: JSON.stringify(payload)
     }),
-  logout: () =>
-    apiFetch<{ ok: boolean }>('/api/auth/logout', {
+  logout: async () => {
+    clearLastReceipt();
+    return apiFetch<{ ok: boolean }>('/api/auth/logout', {
       method: 'POST'
-    }),
+    });
+  },
   forgotPassword: (email: string) =>
     apiFetch<{ message: string }>('/api/auth/forgot-password', {
       method: 'POST',

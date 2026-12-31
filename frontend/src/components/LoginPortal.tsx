@@ -26,7 +26,9 @@ function getSafeReturnTo(raw?: string): string | null {
   try {
     const parsed = new URL(raw, window.location.origin);
     if (parsed.origin !== window.location.origin) return null;
-    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    const path = `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    if (path.startsWith('//')) return null;
+    return path;
   } catch {
     return null;
   }

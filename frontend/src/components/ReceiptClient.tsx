@@ -6,8 +6,10 @@ import { Mail, Printer } from "lucide-react";
 import { LoaderThree } from "@/components/ui/loader";
 import { ReceiptPrinter } from "@/components/ui/receipt-printer";
 import { subjects } from "@/content/site";
+import { authApi } from "@/lib/api";
 import {
   buildReceiptMailto,
+  clearLastReceipt,
   downloadReceiptHtml,
   loadLastReceipt,
   type PaymentReceiptData,
@@ -21,16 +23,44 @@ export function ReceiptClient({ initialSlug }: { initialSlug?: string }) {
 
   useEffect(() => {
     let cancelled = false;
-    const timer = window.setTimeout(() => {
-      if (cancelled) return;
-      const saved = loadLastReceipt();
-      if (saved) setReceipt(saved);
-      setLoaded(true);
-    }, 0);
+    const saved = loadLastReceipt();
+    if (!saved) {
+      Promise.resolve().then(() => {
+        if (!cancelled) setLoaded(true);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    authApi
+      .me()
+      .then((res) => {
+        if (cancelled) return;
+        const currentEmail = res.user?.email?.toLowerCase();
+        const receiptEmail = saved.customerEmail?.toLowerCase();
+        if (receiptEmail && currentEmail && receiptEmail !== currentEmail) {
+          clearLastReceipt();
+          setReceipt(null);
+        } else {
+          setReceipt(saved);
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        if (saved.customerEmail) {
+          clearLastReceipt();
+          setReceipt(null);
+        } else {
+          setReceipt(saved);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoaded(true);
+      });
 
     return () => {
       cancelled = true;
-      window.clearTimeout(timer);
     };
   }, []);
 
