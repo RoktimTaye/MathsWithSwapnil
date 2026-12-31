@@ -6,9 +6,10 @@ import { passwordResetTokens, profiles, sessions } from '../db/schema.js';
 import { getEnv } from '../env.js';
 import { createSession, destroySession, requireAuth } from '../lib/auth.js';
 import { generateToken, hashPassword, hashToken, verifyPassword } from '../lib/crypto.js';
+import { sendPasswordResetOtpEmail } from '../lib/mailer.js';
 import { buildCookie, clearCookie, getClientIp, HttpError, parseCookies, readJsonBody, sendJson, sendRedirect, } from '../lib/http.js';
 import { checkRateLimit } from '../lib/rate-limit.js';
-const RESET_TOKEN_TTL_MS = 60 * 60 * 1000; // 1 hour
+const RESET_TOKEN_TTL_MS = 15 * 60 * 1000; // 15 minutes for OTP
 const OAUTH_STATE_COOKIE = 'mws_oauth_state';
 const OAUTH_STATE_TTL_SEC = 10 * 60; // 10 minutes
 const OAUTH_CALLBACK_PATH = '/api/auth/google/callback';
@@ -26,10 +27,17 @@ const loginSchema = z.object({
 const forgotSchema = z.object({
     email: emailSchema,
 });
-const resetSchema = z.object({
-    token: z.string().trim().min(16).max(256),
-    password: passwordSchema,
-});
+const resetSchema = z.union([
+    z.object({
+        email: emailSchema,
+        otp: z.string().trim().regex(/^\d{6}$/, 'OTP must be a 6-digit code'),
+        password: passwordSchema,
+    }),
+    z.object({
+        token: z.string().trim().min(16).max(256),
+        password: passwordSchema,
+    }),
+]);
 const googleUserInfoSchema = z.object({
     email: emailSchema,
     email_verified: z.boolean().optional(),
@@ -125,8 +133,14 @@ export async function handleAuthRoute(req, res, method, pathname) {
             .where(eq(profiles.email, parsed.data.email))
             .limit(1);
         const record = rows[0];
-        if (!record || !(await verifyPassword(parsed.data.password, record.passwordHash))) {
-            sendJson(res, 401, { error: 'Invalid email or password' });
+        if (!record) {
+            sendJson(res, 404, {
+                error: 'No account found with this email. Please create an account first.',
+            });
+            return true;
+        }
+        if (!(await verifyPassword(parsed.data.password, record.passwordHash))) {
+            sendJson(res, 401, { error: 'Invalid password. Please try again.' });
             return true;
         }
         await db
@@ -163,25 +177,61 @@ export async function handleAuthRoute(req, res, method, pathname) {
         }
         const db = getDb(false);
         const rows = await db
-            .select({ id: profiles.id })
+            .select({ id: profiles.id, fullName: profiles.fullName })
             .from(profiles)
             .where(eq(profiles.email, parsed.data.email))
             .limit(1);
         const user = rows[0];
-        if (user) {
-            const rawToken = generateToken();
-            await db.insert(passwordResetTokens).values({
-                userId: user.id,
-                tokenHash: hashToken(rawToken),
-                expiresAt: new Date(Date.now() + RESET_TOKEN_TTL_MS),
+        if (!user) {
+            sendJson(res, 404, {
+                error: 'No account found with this email. Please create an account first.',
             });
-            if (process.env.NODE_ENV !== 'production') {
-                console.log(`[dev] Password reset token for ${parsed.data.email}: ${rawToken}`);
-            }
+            return true;
         }
-        sendJson(res, 200, {
-            message: 'If an account with that email exists, a reset link has been sent.',
+        const now = new Date();
+        await db
+            .update(passwordResetTokens)
+            .set({ usedAt: now })
+            .where(and(eq(passwordResetTokens.userId, user.id), isNull(passwordResetTokens.usedAt)));
+        const otp = crypto.randomInt(100000, 1000000).toString();
+        await db.insert(passwordResetTokens).values({
+            userId: user.id,
+            tokenHash: hashToken(`${parsed.data.email}:${otp}`),
+            expiresAt: new Date(Date.now() + RESET_TOKEN_TTL_MS),
         });
+        await sendPasswordResetOtpEmail({
+            to: parsed.data.email,
+            otp,
+            fullName: user.fullName,
+        });
+        sendJson(res, 200, {
+            message: 'A 6-digit reset OTP has been sent to your email.',
+        });
+        return true;
+    }
+    if (method === 'POST' && pathname === '/api/auth/verify-reset-otp') {
+        enforceLimit(req, 'auth:verify-otp', 15, 15 * 60 * 1000);
+        const verifyOtpSchema = z.object({
+            email: emailSchema,
+            otp: z.string().trim().regex(/^\d{6}$/, 'OTP must be a 6-digit code'),
+        });
+        const parsed = verifyOtpSchema.safeParse(await readJsonBody(req));
+        if (!parsed.success) {
+            sendJson(res, 400, { error: 'Incorrect code, please try again' });
+            return true;
+        }
+        const db = getDb(false);
+        const now = new Date();
+        const tokenRows = await db
+            .select({ id: passwordResetTokens.id })
+            .from(passwordResetTokens)
+            .where(and(eq(passwordResetTokens.tokenHash, hashToken(`${parsed.data.email}:${parsed.data.otp}`)), isNull(passwordResetTokens.usedAt), gt(passwordResetTokens.expiresAt, now)))
+            .limit(1);
+        if (!tokenRows[0]) {
+            sendJson(res, 400, { error: 'Incorrect code, please try again' });
+            return true;
+        }
+        sendJson(res, 200, { valid: true });
         return true;
     }
     if (method === 'POST' && pathname === '/api/auth/reset-password') {
@@ -193,17 +243,20 @@ export async function handleAuthRoute(req, res, method, pathname) {
         }
         const db = getDb(false);
         const now = new Date();
+        const lookupHash = 'otp' in parsed.data
+            ? hashToken(`${parsed.data.email}:${parsed.data.otp}`)
+            : hashToken(parsed.data.token);
         const tokenRows = await db
             .select({
             id: passwordResetTokens.id,
             userId: passwordResetTokens.userId,
         })
             .from(passwordResetTokens)
-            .where(and(eq(passwordResetTokens.tokenHash, hashToken(parsed.data.token)), isNull(passwordResetTokens.usedAt), gt(passwordResetTokens.expiresAt, now)))
+            .where(and(eq(passwordResetTokens.tokenHash, lookupHash), isNull(passwordResetTokens.usedAt), gt(passwordResetTokens.expiresAt, now)))
             .limit(1);
         const resetRow = tokenRows[0];
         if (!resetRow) {
-            sendJson(res, 400, { error: 'Invalid or expired reset token' });
+            sendJson(res, 400, { error: 'Invalid or expired OTP code' });
             return true;
         }
         const passwordHash = await hashPassword(parsed.data.password);

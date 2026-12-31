@@ -149,3 +149,13 @@ export const courseNotes = pgTable('course_notes', {
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 }, (t) => [index('course_notes_slug_idx').on(t.courseSlug)]);
+export const discordThreads = pgTable('discord_threads', {
+    id: uuid('id').defaultRandom().primaryKey(),
+    courseId: text('course_id').notNull(),
+    studentId: uuid('student_id')
+        .notNull()
+        .references(() => profiles.id, { onDelete: 'cascade' }),
+    channelId: text('channel_id').notNull(),
+    threadId: text('thread_id').notNull().unique(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [unique('discord_threads_course_student_unique').on(t.courseId, t.studentId)]);

@@ -5,10 +5,12 @@ import http from 'node:http';
 import { sql } from 'drizzle-orm';
 import { getDb } from './db/index.js';
 import { getReleaseInfo } from './env.js';
+import { startDiscordBot } from './lib/discord-messenger.js';
 import { getCorsOrigin, HttpError, sendJson } from './lib/http.js';
 import { handleAuthRoute } from './routes/auth.js';
 import { handleContactRoute } from './routes/contact.js';
 import { handleCoursesRoute } from './routes/courses.js';
+import { handleMessagesRoute } from './routes/messages.js';
 import { handleNotesRoute } from './routes/notes.js';
 import { handlePaymentsRoute } from './routes/payments.js';
 
@@ -56,6 +58,7 @@ const server = http.createServer(async (req, res) => {
     if (await handleAuthRoute(req, res, method, url.pathname)) return;
     if (await handleContactRoute(req, res, method, url.pathname)) return;
     if (await handleCoursesRoute(req, res, method, url.pathname)) return;
+    if (await handleMessagesRoute(req, res, method, url.pathname)) return;
     if (await handleNotesRoute(req, res, method, url.pathname)) return;
     if (await handlePaymentsRoute(req, res, method, url.pathname)) return;
 
@@ -72,4 +75,5 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, () => {
   console.log(`Maths With Swapnil Backend listening on http://localhost:${PORT}`);
+  void startDiscordBot();
 });
