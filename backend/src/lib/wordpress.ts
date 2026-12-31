@@ -12,6 +12,7 @@ export type WpCourseSummary = {
   priceInr: number;
   originalPriceInr: number | null;
   validityDays: number;
+  startAt: string | null;
   thumbnailUrl: string | null;
   isLive: boolean;
   viewsCount: number;
@@ -98,6 +99,7 @@ type RawCourseEditResponse = {
 type RawCourseSettingsResponse = {
   course?: {
     image?: { url?: string } | null;
+    start_date?: string | null;
   };
 };
 
@@ -260,11 +262,19 @@ export async function listWpCourses(): Promise<WpCourseSummary[]> {
       const quizzesCount = c.quizzes_count ?? 0;
 
       let thumbnailUrl: string | null = null;
+      let startAt: string | null = null;
       try {
         const settings = await wpFetch<RawCourseSettingsResponse>(
           `/wp-json/masterstudy-lms/v2/courses/${c.id}/settings`
         );
         thumbnailUrl = settings.course?.image?.url ?? null;
+        const rawStart = settings.course?.start_date;
+        if (typeof rawStart === 'string' && rawStart.trim()) {
+          const parsedMs = Date.parse(rawStart);
+          if (Number.isFinite(parsedMs)) {
+            startAt = new Date(parsedMs).toISOString();
+          }
+        }
       } catch {
         thumbnailUrl = null;
       }
@@ -284,6 +294,7 @@ export async function listWpCourses(): Promise<WpCourseSummary[]> {
         priceInr,
         originalPriceInr,
         validityDays: DEFAULT_VALIDITY_DAYS,
+        startAt,
         thumbnailUrl,
         isLive: false,
         viewsCount: c.current_students ?? 0,

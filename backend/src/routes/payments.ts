@@ -49,12 +49,24 @@ interface WebhookPayload {
   };
 }
 
-function nextPeriodEnd(current: Date | null, now: Date, validityDays: number): Date {
+function nextPeriodEnd(
+  current: Date | null,
+  now: Date,
+  validityDays: number,
+  courseStartAt: Date | null
+): Date {
   const safeDays =
     Number.isInteger(validityDays) && validityDays >= 1 && validityDays <= 3650
       ? validityDays
       : DEFAULT_VALIDITY_DAYS;
-  const base = current && current.getTime() > now.getTime() ? current.getTime() : now.getTime();
+  const effectiveStart =
+    courseStartAt && courseStartAt.getTime() > now.getTime()
+      ? courseStartAt.getTime()
+      : now.getTime();
+  const base =
+    current && current.getTime() > effectiveStart
+      ? current.getTime()
+      : effectiveStart;
   return new Date(base + safeDays * DAY_MS);
 }
 
@@ -104,11 +116,14 @@ async function captureAndExtendEnrollment(params: {
 
   const wpCourse = await getWpCourseById(params.courseId);
   const validityDays = wpCourse?.validityDays ?? DEFAULT_VALIDITY_DAYS;
+  const parsedStartMs = wpCourse?.startAt ? Date.parse(wpCourse.startAt) : NaN;
+  const courseStartAt = Number.isFinite(parsedStartMs) ? new Date(parsedStartMs) : null;
 
   const periodEnd = nextPeriodEnd(
     existingEnrollment[0]?.currentPeriodEnd ?? null,
     now,
-    validityDays
+    validityDays,
+    courseStartAt
   );
 
   if (existingEnrollment[0]) {

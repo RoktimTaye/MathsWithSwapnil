@@ -89,9 +89,17 @@ export async function listWpCourses() {
         const lessonsCount = c.lessons_count ?? 0;
         const quizzesCount = c.quizzes_count ?? 0;
         let thumbnailUrl = null;
+        let startAt = null;
         try {
             const settings = await wpFetch(`/wp-json/masterstudy-lms/v2/courses/${c.id}/settings`);
             thumbnailUrl = settings.course?.image?.url ?? null;
+            const rawStart = settings.course?.start_date;
+            if (typeof rawStart === 'string' && rawStart.trim()) {
+                const parsedMs = Date.parse(rawStart);
+                if (Number.isFinite(parsedMs)) {
+                    startAt = new Date(parsedMs).toISOString();
+                }
+            }
         }
         catch {
             thumbnailUrl = null;
@@ -110,6 +118,7 @@ export async function listWpCourses() {
             priceInr,
             originalPriceInr,
             validityDays: DEFAULT_VALIDITY_DAYS,
+            startAt,
             thumbnailUrl,
             isLive: false,
             viewsCount: c.current_students ?? 0,

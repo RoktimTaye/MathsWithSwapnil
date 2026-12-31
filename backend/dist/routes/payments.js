@@ -18,11 +18,16 @@ const verifyPaymentSchema = z.object({
     razorpay_payment_id: z.string().min(1).max(128),
     razorpay_signature: z.string().min(1).max(256),
 });
-function nextPeriodEnd(current, now, validityDays) {
+function nextPeriodEnd(current, now, validityDays, courseStartAt) {
     const safeDays = Number.isInteger(validityDays) && validityDays >= 1 && validityDays <= 3650
         ? validityDays
         : DEFAULT_VALIDITY_DAYS;
-    const base = current && current.getTime() > now.getTime() ? current.getTime() : now.getTime();
+    const effectiveStart = courseStartAt && courseStartAt.getTime() > now.getTime()
+        ? courseStartAt.getTime()
+        : now.getTime();
+    const base = current && current.getTime() > effectiveStart
+        ? current.getTime()
+        : effectiveStart;
     return new Date(base + safeDays * DAY_MS);
 }
 async function captureAndExtendEnrollment(params) {
@@ -56,7 +61,9 @@ async function captureAndExtendEnrollment(params) {
     await db.update(orders).set({ status: 'paid' }).where(eq(orders.id, params.orderId));
     const wpCourse = await getWpCourseById(params.courseId);
     const validityDays = wpCourse?.validityDays ?? DEFAULT_VALIDITY_DAYS;
-    const periodEnd = nextPeriodEnd(existingEnrollment[0]?.currentPeriodEnd ?? null, now, validityDays);
+    const parsedStartMs = wpCourse?.startAt ? Date.parse(wpCourse.startAt) : NaN;
+    const courseStartAt = Number.isFinite(parsedStartMs) ? new Date(parsedStartMs) : null;
+    const periodEnd = nextPeriodEnd(existingEnrollment[0]?.currentPeriodEnd ?? null, now, validityDays, courseStartAt);
     if (existingEnrollment[0]) {
         await db
             .update(enrollments)
