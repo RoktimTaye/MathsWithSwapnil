@@ -34,6 +34,8 @@ export type Subject = {
   isLive: boolean;
   price: number;
   originalPrice: number;
+  validityDays?: number;
+  startAt?: string | null;
   students?: number;
   views: number;
   order: number;

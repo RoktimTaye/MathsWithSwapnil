@@ -91,6 +91,8 @@ export function EnrollButton({
   const [subscription, setSubscription] = useState<SubscriptionRecord | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [validityDays, setValidityDays] = useState<number | null>(null);
+  const [startAt, setStartAt] = useState<string | null>(null);
+  const [isFutureStart, setIsFutureStart] = useState(false);
   const [pendingVerification, setPendingVerification] = useState<{
     response: RazorpaySuccessResponse;
     amountInr: number;
@@ -128,6 +130,10 @@ export function EnrollButton({
         if (typeof res.course.validityDays === 'number' && res.course.validityDays > 0) {
           setValidityDays(res.course.validityDays);
         }
+        setStartAt(res.course.startAt ?? null);
+        setIsFutureStart(
+          Boolean(res.course.startAt && new Date(res.course.startAt).getTime() > Date.now())
+        );
       })
       .catch(() => {
         // Backend offline — hide validity label cleanly
@@ -336,7 +342,9 @@ export function EnrollButton({
           <span>Go to Course</span>
         </Link>
         <span className="detail-enrolled num">
-          Expires in {subscription.daysRemaining} {subscription.daysRemaining === 1 ? 'day' : 'days'}
+          {subscription.currentPeriodEnd
+            ? `Expires ${new Date(subscription.currentPeriodEnd).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}`
+            : `Expires in ${subscription.daysRemaining} ${subscription.daysRemaining === 1 ? 'day' : 'days'}`}
         </span>
       </div>
     );
@@ -358,7 +366,9 @@ export function EnrollButton({
       </button>
       {validityDays !== null ? (
         <span className="detail-enrolled num">
-          Valid for {validityDays} {validityDays === 1 ? 'day' : 'days'}
+          {startAt && isFutureStart
+            ? `Access runs for ${validityDays} ${validityDays === 1 ? 'day' : 'days'} starting ${new Date(startAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}`
+            : `Access runs for ${validityDays} ${validityDays === 1 ? 'day' : 'days'} from purchase`}
         </span>
       ) : null}
       {notice ? (

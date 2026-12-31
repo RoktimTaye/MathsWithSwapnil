@@ -12,6 +12,7 @@ import React, {
   useState,
 } from "react";
 import { cva, type VariantProps } from "class-variance-authority";
+import { LoadingButton } from "@/components/ui/loading-button";
 import {
   AlertCircle,
   ArrowRight,
@@ -259,6 +260,8 @@ export interface AuthComponentProps {
   onRegister: (payload: { fullName: string; email: string; password: string }) => Promise<void>;
   onGoogleAuth?: () => void;
   onForgotPassword?: (email: string) => Promise<void>;
+  onVerifyResetOtp?: (payload: { email: string; otp: string }) => Promise<void>;
+  onResetPassword?: (payload: { email: string; otp: string; password: string }) => Promise<void>;
   className?: string;
 }
 
@@ -268,10 +271,23 @@ const loadingMessages = [
   "Almost there...",
 ];
 
-export const AuthComponent = ({ onLogin, onRegister, onGoogleAuth, onForgotPassword, className }: AuthComponentProps) => {
-  const [mode, setMode] = useState<"signin" | "signup">("signin");
+export const AuthComponent = ({
+  onLogin,
+  onRegister,
+  onGoogleAuth,
+  onForgotPassword,
+  onVerifyResetOtp,
+  onResetPassword,
+  className,
+}: AuthComponentProps) => {
+  const [mode, setMode] = useState<"signin" | "signup" | "reset-otp" | "reset-password">("signin");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
+  const [otp, setOtp] = useState("");
+  const [otpDigits, setOtpDigits] = useState<string[]>(["", "", "", "", "", ""]);
+  const [otpStatus, setOtpStatus] = useState<"idle" | "verifying" | "error">("idle");
+  const [otpError, setOtpError] = useState("");
+  const [otpSecondsLeft, setOtpSecondsLeft] = useState(0);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -279,6 +295,7 @@ export const AuthComponent = ({ onLogin, onRegister, onGoogleAuth, onForgotPassw
   const [inlineError, setInlineError] = useState("");
   const [oauthNotice, setOauthNotice] = useState("");
   const [forgotNotice, setForgotNotice] = useState("");
+  const [sendingOtp, setSendingOtp] = useState(false);
   const [modalStatus, setModalStatus] = useState<"closed" | "loading" | "error" | "success">("closed");
   const [modalErrorMessage, setModalErrorMessage] = useState("");
 
@@ -288,6 +305,7 @@ export const AuthComponent = ({ onLogin, onRegister, onGoogleAuth, onForgotPassw
   const passwordId = `${formId}-password`;
   const confirmPasswordId = `${formId}-confirm-password`;
 
+  const otpRefs = useRef<Array<HTMLInputElement | null>>([]);
   const confettiRef = useRef<ConfettiRef>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
@@ -348,9 +366,13 @@ export const AuthComponent = ({ onLogin, onRegister, onGoogleAuth, onForgotPassw
     }
   }, []);
 
-  const switchMode = (nextMode: "signin" | "signup") => {
+  const switchMode = (nextMode: "signin" | "signup" | "reset-otp" | "reset-password") => {
     if (modalStatus === "loading") return;
     setMode(nextMode);
+    setOtp("");
+    setOtpDigits(["", "", "", "", "", ""]);
+    setOtpStatus("idle");
+    setOtpError("");
     setPassword("");
     setConfirmPassword("");
     setInlineError("");
@@ -360,15 +382,141 @@ export const AuthComponent = ({ onLogin, onRegister, onGoogleAuth, onForgotPassw
     setModalErrorMessage("");
   };
 
+  useEffect(() => {
+    if (mode !== "reset-otp" || otpSecondsLeft <= 0) return;
+    const timer = window.setInterval(() => {
+      setOtpSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [mode, otpSecondsLeft]);
+
+  const verifyOtpCode = useCallback(
+    async (code: string) => {
+      if (otpStatus === "verifying" || !/^\d{6}$/.test(code)) return;
+      if (!onVerifyResetOtp) {
+        setOtp(code);
+        setMode("reset-password");
+        return;
+      }
+      setOtpStatus("verifying");
+      setOtpError("");
+      try {
+        await onVerifyResetOtp({ email: trimmedEmail, otp: code });
+        setOtp(code);
+        setOtpStatus("idle");
+        setPassword("");
+        setConfirmPassword("");
+        setInlineError("");
+        setMode("reset-password");
+      } catch (err) {
+        setOtpStatus("error");
+        setOtpError(
+          err instanceof Error ? err.message : "Incorrect code, please try again"
+        );
+      }
+    },
+    [onVerifyResetOtp, otpStatus, trimmedEmail]
+  );
+
+  const handleOtpDigitChange = (index: number, raw: string) => {
+    const cleaned = raw.replace(/\D/g, "");
+    if (!cleaned) {
+      const next = [...otpDigits];
+      next[index] = "";
+      setOtpDigits(next);
+      setOtpStatus("idle");
+      setOtpError("");
+      return;
+    }
+
+    if (cleaned.length > 1) {
+      const chars = cleaned.slice(0, 6).split("");
+      const next = ["", "", "", "", "", ""];
+      chars.forEach((ch, idx) => {
+        next[idx] = ch;
+      });
+      setOtpDigits(next);
+      setOtpStatus("idle");
+      setOtpError("");
+      const focusIdx = Math.min(chars.length - 1, 5);
+      otpRefs.current[focusIdx]?.focus();
+      if (chars.length === 6) {
+        void verifyOtpCode(next.join(""));
+      }
+      return;
+    }
+
+    const next = [...otpDigits];
+    next[index] = cleaned;
+    setOtpDigits(next);
+    setOtpStatus("idle");
+    setOtpError("");
+    if (index < 5) {
+      otpRefs.current[index + 1]?.focus();
+    }
+    const joined = next.join("");
+    if (joined.length === 6 && next.every((d) => d !== "")) {
+      void verifyOtpCode(joined);
+    }
+  };
+
+  const handleOtpKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Backspace" && !otpDigits[index] && index > 0) {
+      e.preventDefault();
+      const next = [...otpDigits];
+      next[index - 1] = "";
+      setOtpDigits(next);
+      setOtpStatus("idle");
+      setOtpError("");
+      otpRefs.current[index - 1]?.focus();
+    }
+  };
+
+  const handleOtpPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const pasted = e.clipboardData.getData("text").replace(/\D/g, "").slice(0, 6);
+    if (!pasted) return;
+    e.preventDefault();
+    const next = ["", "", "", "", "", ""];
+    pasted.split("").forEach((ch, idx) => {
+      next[idx] = ch;
+    });
+    setOtpDigits(next);
+    setOtpStatus("idle");
+    setOtpError("");
+    const focusIdx = Math.min(pasted.length - 1, 5);
+    otpRefs.current[focusIdx]?.focus();
+    if (pasted.length === 6) {
+      void verifyOtpCode(pasted);
+    }
+  };
+
   const handleForgotClick = async () => {
-    if (modalStatus !== "closed") return;
+    if (modalStatus !== "closed" || sendingOtp) return;
     setInlineError("");
     if (onForgotPassword) {
       if (!isEmailValid) {
         setInlineError("Enter your email address first to reset your password.");
         return;
       }
-      await onForgotPassword(trimmedEmail);
+      setSendingOtp(true);
+      try {
+        await onForgotPassword(trimmedEmail);
+        setMode("reset-otp");
+        setOtp("");
+        setOtpDigits(["", "", "", "", "", ""]);
+        setOtpStatus("idle");
+        setOtpError("");
+        setOtpSecondsLeft(15 * 60);
+        setPassword("");
+        setConfirmPassword("");
+        requestAnimationFrame(() => {
+          otpRefs.current[0]?.focus();
+        });
+      } catch (err) {
+        setInlineError(err instanceof Error ? err.message : "Unable to send reset OTP right now.");
+      } finally {
+        setSendingOtp(false);
+      }
       return;
     }
     setForgotNotice(
@@ -387,31 +535,35 @@ export const AuthComponent = ({ onLogin, onRegister, onGoogleAuth, onForgotPassw
     setOauthNotice("Google sign-in will be enabled once OAuth is connected to the backend.");
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitAuth = async () => {
     if (submittingRef.current || modalStatus !== "closed") return;
 
     if (!isEmailValid) {
-      setInlineError("Please enter a valid email address.");
-      return;
+      const msg = "Please enter a valid email address.";
+      setInlineError(msg);
+      throw new Error(msg);
     }
 
-    if (mode === "signup") {
-      if (fullName.trim().length < 2) {
-        setInlineError("Please enter your full name (at least 2 characters).");
-        return;
+    if (mode === "signup" || mode === "reset-password") {
+      if (mode === "signup" && fullName.trim().length < 2) {
+        const msg = "Please enter your full name (at least 2 characters).";
+        setInlineError(msg);
+        throw new Error(msg);
       }
       if (password.length < 8) {
-        setInlineError("Password must be at least 8 characters.");
-        return;
+        const msg = "Password must be at least 8 characters.";
+        setInlineError(msg);
+        throw new Error(msg);
       }
       if (password !== confirmPassword) {
-        setInlineError("Passwords do not match.");
-        return;
+        const msg = "Passwords do not match.";
+        setInlineError(msg);
+        throw new Error(msg);
       }
-    } else if (password.length < 1) {
-      setInlineError("Please enter your password.");
-      return;
+    } else if (mode === "signin" && password.length < 1) {
+      const msg = "Please enter your password.";
+      setInlineError(msg);
+      throw new Error(msg);
     }
 
     submittingRef.current = true;
@@ -422,19 +574,39 @@ export const AuthComponent = ({ onLogin, onRegister, onGoogleAuth, onForgotPassw
     try {
       if (mode === "signin") {
         await onLogin({ email: trimmedEmail, password });
-      } else {
+        setModalStatus("success");
+        fireSideCanons();
+      } else if (mode === "signup") {
         await onRegister({ fullName: fullName.trim(), email: trimmedEmail, password });
+        setModalStatus("success");
+        fireSideCanons();
+      } else if (mode === "reset-password") {
+        if (!onResetPassword) {
+          throw new Error("Password reset is not configured.");
+        }
+        await onResetPassword({ email: trimmedEmail, otp, password });
+        setModalStatus("closed");
+        setMode("signin");
+        setOtp("");
+        setOtpDigits(["", "", "", "", "", ""]);
+        setPassword("");
+        setConfirmPassword("");
+        setForgotNotice("Password updated! Sign in with your new password.");
       }
-      setModalStatus("success");
-      fireSideCanons();
     } catch (err) {
       setModalErrorMessage(
         err instanceof Error ? err.message : "Authentication failed. Please try again."
       );
       setModalStatus("error");
+      throw err;
     } finally {
       submittingRef.current = false;
     }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void submitAuth().catch(() => {});
   };
 
   const closeModal = () => {
@@ -551,55 +723,158 @@ export const AuthComponent = ({ onLogin, onRegister, onGoogleAuth, onForgotPassw
         <fieldset disabled={modalStatus !== "closed"} className="w-full space-y-5">
           <BlurFade delay={0.03} className="text-center">
             <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
-              {mode === "signin" ? "Log in to Maths With Swapnil" : "Create your account"}
+              {mode === "signin"
+                ? "Log in to Maths With Swapnil"
+                : mode === "signup"
+                  ? "Create your account"
+                  : mode === "reset-otp"
+                    ? "Enter verification code"
+                    : "Set new password"}
             </h1>
             <p className="mt-1.5 text-sm text-muted-foreground">
-              {mode === "signin"
-                ? "Connect to your student workspace with:"
-                : "Get started with your student account:"}
+              {mode === "signin" ? (
+                "Connect to your student workspace with:"
+              ) : mode === "signup" ? (
+                "Get started with your student account:"
+              ) : mode === "reset-otp" ? (
+                <>
+                  Please enter the 6 digit OTP code sent to{" "}
+                  <span className="font-medium text-[var(--color-accent)]">{trimmedEmail}</span>.
+                </>
+              ) : (
+                <>
+                  Code verified for{" "}
+                  <span className="font-medium text-[var(--color-accent)]">{trimmedEmail}</span>.
+                </>
+              )}
             </p>
           </BlurFade>
 
-          <div className="space-y-2">
-            <button
-              type="button"
-              onClick={handleGoogleClick}
-              disabled={modalStatus !== "closed"}
-              className="flex h-11 w-full cursor-pointer items-center justify-center gap-2.5 rounded-lg border border-[var(--color-rule-2)] bg-[var(--color-surface-card)] px-4 text-sm font-medium text-foreground transition-colors hover:border-[var(--color-ink)]/30 hover:bg-[var(--color-paper-2)]"
-            >
-              <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  fill="#4285F4"
-                  d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"
-                />
-                <path
-                  fill="#34A853"
-                  d="M12 24c3.3 0 6.08-1.09 8.1-2.96l-3.88-3.05c-1.1.74-2.51 1.18-4.22 1.18-3.25 0-6-2.19-6.98-5.14H1.01v3.14C3.05 21.22 7.21 24 12 24z"
-                />
-                <path
-                  fill="#FBBC05"
-                  d="M5.02 14.03A7.2 7.2 0 0 1 4.64 12c0-.7.13-1.39.38-2.03V6.83H1.01A11.98 11.98 0 0 0 0 12c0 1.94.46 3.77 1.01 5.17l4.01-3.14z"
-                />
-                <path
-                  fill="#EA4335"
-                  d="M12 4.75c1.8 0 3.41.62 4.68 1.84l3.51-3.51C18.07 1.19 15.3 0 12 0 7.21 0 3.05 2.78 1.01 6.83l4.01 3.14c.98-2.95 3.73-5.22 6.98-5.22z"
-                />
-              </svg>
-              <span>Continue with Google</span>
-            </button>
-            {oauthNotice ? (
-              <p className="text-center text-xs text-muted-foreground" role="status">
-                {oauthNotice}
+          {(mode === "signin" || mode === "signup") && (
+            <>
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={handleGoogleClick}
+                  disabled={modalStatus !== "closed"}
+                  className="flex h-11 w-full cursor-pointer items-center justify-center gap-2.5 rounded-lg border border-[var(--color-rule-2)] bg-[var(--color-surface-card)] px-4 text-sm font-medium text-foreground transition-colors hover:border-[var(--color-ink)]/30 hover:bg-[var(--color-paper-2)]"
+                >
+                  <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      fill="#4285F4"
+                      d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M12 24c3.3 0 6.08-1.09 8.1-2.96l-3.88-3.05c-1.1.74-2.51 1.18-4.22 1.18-3.25 0-6-2.19-6.98-5.14H1.01v3.14C3.05 21.22 7.21 24 12 24z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M5.02 14.03A7.2 7.2 0 0 1 4.64 12c0-.7.13-1.39.38-2.03V6.83H1.01A11.98 11.98 0 0 0 0 12c0 1.94.46 3.77 1.01 5.17l4.01-3.14z"
+                    />
+                    <path
+                      fill="#EA4335"
+                      d="M12 4.75c1.8 0 3.41.62 4.68 1.84l3.51-3.51C18.07 1.19 15.3 0 12 0 7.21 0 3.05 2.78 1.01 6.83l4.01 3.14c.98-2.95 3.73-5.22 6.98-5.22z"
+                    />
+                  </svg>
+                  <span>Continue with Google</span>
+                </button>
+                {oauthNotice ? (
+                  <p className="text-center text-xs text-muted-foreground" role="status">
+                    {oauthNotice}
+                  </p>
+                ) : null}
+              </div>
+
+              <div className="relative flex items-center py-1">
+                <div className="flex-grow border-t border-[var(--color-rule)]" />
+                <span className="mx-3 shrink-0 text-xs text-muted-foreground">Or continue with</span>
+                <div className="flex-grow border-t border-[var(--color-rule)]" />
+              </div>
+            </>
+          )}
+
+          {mode === "reset-otp" ? (
+            <div className="w-full space-y-5 pt-2">
+              <div
+                className="grid w-full grid-cols-6 gap-2 sm:gap-2.5"
+                role="group"
+                aria-label="6-digit verification code"
+              >
+                {otpDigits.map((digit, index) => (
+                  <input
+                    key={index}
+                    ref={(el) => {
+                      otpRefs.current[index] = el;
+                    }}
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    aria-label={`Digit ${index + 1} of 6`}
+                    value={digit}
+                    disabled={otpStatus === "verifying"}
+                    onChange={(e) => handleOtpDigitChange(index, e.target.value)}
+                    onKeyDown={(e) => handleOtpKeyDown(index, e)}
+                    onPaste={handleOtpPaste}
+                    className={`h-13 w-full rounded-lg border bg-[var(--color-surface-card)] text-center text-lg font-semibold tabular-nums text-foreground transition-colors focus:outline-none focus-visible:outline-none ${
+                      otpStatus === "error"
+                        ? "border-red-500 text-red-600 dark:text-red-400"
+                        : digit
+                          ? "border-[var(--color-ink)]"
+                          : "border-[var(--color-rule-2)] focus-visible:border-[var(--color-ink)]"
+                    }`}
+                  />
+                ))}
+              </div>
+
+              {otpError ? (
+                <p className="text-center text-xs font-medium text-red-600 dark:text-red-400" role="alert">
+                  {otpError}
+                </p>
+              ) : (
+                <p className="text-center text-xs tabular-nums text-muted-foreground" aria-live="polite">
+                  {otpSecondsLeft > 0 ? (
+                    <>
+                      Expires in{" "}
+                      <span className="font-semibold text-foreground">
+                        {String(Math.floor(otpSecondsLeft / 60)).padStart(2, "0")}:
+                        {String(otpSecondsLeft % 60).padStart(2, "0")}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="font-medium text-red-600 dark:text-red-400">
+                      Code expired. Please resend.
+                    </span>
+                  )}
+                </p>
+              )}
+
+              <button
+                type="button"
+                disabled={otpDigits.some((d) => d === "") || otpStatus === "verifying"}
+                onClick={() => void verifyOtpCode(otpDigits.join(""))}
+                className={`flex h-11 w-full items-center justify-center rounded-lg px-4 text-sm font-semibold transition-colors ${
+                  otpDigits.some((d) => d === "") || otpStatus === "verifying"
+                    ? "cursor-not-allowed border border-[var(--color-rule-2)] bg-[var(--color-surface-card)] text-muted-foreground"
+                    : "cursor-pointer bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:bg-[var(--color-accent-deep)]"
+                }`}
+              >
+                {otpStatus === "verifying" ? "Verifying..." : "Verify"}
+              </button>
+
+              <p className="text-center text-xs text-muted-foreground">
+                Didn&apos;t receive a code?{" "}
+                <button
+                  type="button"
+                  disabled={sendingOtp || otpStatus === "verifying"}
+                  onClick={handleForgotClick}
+                  className="cursor-pointer font-medium text-foreground underline underline-offset-4 hover:text-[var(--color-accent)] disabled:opacity-50"
+                >
+                  {sendingOtp ? "Sending..." : "Resend code"}
+                </button>
               </p>
-            ) : null}
-          </div>
-
-          <div className="relative flex items-center py-1">
-            <div className="flex-grow border-t border-[var(--color-rule)]" />
-            <span className="mx-3 shrink-0 text-xs text-muted-foreground">Or continue with</span>
-            <div className="flex-grow border-t border-[var(--color-rule)]" />
-          </div>
-
+            </div>
+          ) : (
           <form onSubmit={handleSubmit} noValidate autoComplete="off" className="w-full space-y-4">
             {mode === "signup" && (
               <div>
@@ -630,6 +905,7 @@ export const AuthComponent = ({ onLogin, onRegister, onGoogleAuth, onForgotPassw
               </div>
             )}
 
+            {mode !== "reset-password" && (
             <div>
               <label
                 htmlFor={emailId}
@@ -656,6 +932,7 @@ export const AuthComponent = ({ onLogin, onRegister, onGoogleAuth, onForgotPassw
                 </div>
               </div>
             </div>
+            )}
 
             <div>
               <div className="mb-1.5 flex items-center justify-between gap-2 px-1">
@@ -663,16 +940,16 @@ export const AuthComponent = ({ onLogin, onRegister, onGoogleAuth, onForgotPassw
                   htmlFor={passwordId}
                   className="block text-xs font-semibold text-muted-foreground"
                 >
-                  Password
+                  {mode === "reset-password" ? "New password" : "Password"}
                 </label>
                 {mode === "signin" ? (
                   <button
                     type="button"
-                    disabled={modalStatus !== "closed"}
+                    disabled={modalStatus !== "closed" || sendingOtp}
                     onClick={handleForgotClick}
                     className="cursor-pointer text-xs font-medium text-muted-foreground underline underline-offset-4 transition-colors hover:text-[var(--color-accent)]"
                   >
-                    Forgot password?
+                    {sendingOtp ? "Sending OTP..." : "Forgot password?"}
                   </button>
                 ) : null}
               </div>
@@ -686,7 +963,7 @@ export const AuthComponent = ({ onLogin, onRegister, onGoogleAuth, onForgotPassw
                     type={showPassword ? "text" : "password"}
                     name="mws-password"
                     autoComplete="new-password"
-                    placeholder={mode === "signup" ? "At least 8 characters" : "Enter your password"}
+                    placeholder={mode === "signin" ? "Enter your password" : "At least 8 characters"}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     className="h-10 w-0 flex-grow bg-transparent text-sm text-foreground placeholder:text-foreground/50"
@@ -709,7 +986,7 @@ export const AuthComponent = ({ onLogin, onRegister, onGoogleAuth, onForgotPassw
               ) : null}
             </div>
 
-            {mode === "signup" && (
+            {(mode === "signup" || mode === "reset-password") && (
               <div>
                 <label
                   htmlFor={confirmPasswordId}
@@ -753,16 +1030,35 @@ export const AuthComponent = ({ onLogin, onRegister, onGoogleAuth, onForgotPassw
             ) : null}
 
             <div className="pt-1">
-              <GlassButton
-                type="submit"
-                className="w-full rounded-lg"
-                contentClassName="flex w-full items-center justify-center gap-2 py-2.5 text-sm font-semibold"
+              <LoadingButton
+                onAction={submitAuth}
+                pendingLabel={
+                  mode === "signin"
+                    ? "Signing in…"
+                    : mode === "signup"
+                      ? "Creating…"
+                      : "Updating…"
+                }
+                successLabel={
+                  mode === "signin"
+                    ? "Signed in"
+                    : mode === "signup"
+                      ? "Created"
+                      : "Updated"
+                }
+                errorLabel="Try again"
+                disabled={modalStatus !== "closed"}
+                className="w-full !h-11"
               >
-                <span>{mode === "signin" ? "Log in" : "Create account"}</span>
-                <ArrowRight className="h-4 w-4" />
-              </GlassButton>
+                {mode === "signin"
+                  ? "Log in"
+                  : mode === "signup"
+                    ? "Create account"
+                    : "Reset password"}
+              </LoadingButton>
             </div>
           </form>
+          )}
 
           <p className="text-center text-sm text-muted-foreground">
             {mode === "signin" ? (
@@ -775,6 +1071,18 @@ export const AuthComponent = ({ onLogin, onRegister, onGoogleAuth, onForgotPassw
                   className="cursor-pointer font-medium text-foreground underline underline-offset-4 hover:text-[var(--color-accent)]"
                 >
                   Sign up for an account
+                </button>
+              </>
+            ) : mode === "reset-otp" || mode === "reset-password" ? (
+              <>
+                Remembered your password?{" "}
+                <button
+                  type="button"
+                  disabled={modalStatus !== "closed"}
+                  onClick={() => switchMode("signin")}
+                  className="cursor-pointer font-medium text-foreground underline underline-offset-4 hover:text-[var(--color-accent)]"
+                >
+                  Back to log in
                 </button>
               </>
             ) : (

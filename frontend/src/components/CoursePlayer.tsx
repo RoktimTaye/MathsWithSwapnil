@@ -6,8 +6,8 @@ import { CheckCircle2, FileText, Lock, MessageSquare, PlayCircle } from 'lucide-
 import { CourseChatPanel } from '@/components/ui/CourseChatPanel';
 import { adreLessons } from '@/content/adre-lessons';
 import type { Subject } from '@/content/site';
-import { authApi, coursesApi, notesApi, subscriptionApi, type BackendLesson, type CourseNoteItem, type SubscriptionRecord } from '@/lib/api';
-import { appendCourseMessage, createCourseMessage, deleteCourseMessage, editCourseMessage, getCourseMessengerStorageKey, loadCourseMessages, type CourseMessage } from '@/lib/course-messenger';
+import { ApiError, authApi, coursesApi, messagesApi, notesApi, subscriptionApi, type BackendLesson, type CourseNoteItem, type SubscriptionRecord } from '@/lib/api';
+import { type CourseMessage } from '@/lib/course-messenger';
 
 const TOOL_TABS = ['video', 'notes', 'quiz', 'messenger'] as const;
 type ToolTab = (typeof TOOL_TABS)[number];
@@ -195,41 +195,15 @@ export function CoursePlayer({
   const [msgInput, setMsgInput] = useState('');
   const [msgError, setMsgError] = useState('');
   const [messages, setMessages] = useState<CourseMessage[]>([]);
-  const [studentName, setStudentName] = useState('You');
-
-  useEffect(() => {
-    let cancelled = false;
-    notesApi
-      .list()
-      .then((res) => {
-        if (cancelled) return;
-        const matched = (res.notes ?? []).filter(
-          (n) => n.courseSlug.toLowerCase() === subject.slug.toLowerCase()
-        );
-        setCourseNotes(matched);
-      })
-      .catch(() => {
-        if (!cancelled) setCourseNotes([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [subject.slug, subRetryKey]);
 
   useEffect(() => {
     let cancelled = false;
     authApi
       .me()
-      .then((res) => {
-        if (!cancelled && res.user?.fullName) {
-          setStudentName(res.user.fullName);
-        }
-      })
-      .catch(() => {
-        // visitor or not signed in
-      });
+      .catch(() => {});
     return () => {
       cancelled = true;
+      void cancelled;
     };
   }, []);
 
@@ -301,10 +275,56 @@ export function CoursePlayer({
   }, [subject.slug, subRetryKey]);
 
   useEffect(() => {
-    const progressKey = `mws-progress-${subject.slug}`;
-    const messengerKey = getCourseMessengerStorageKey(subject.slug);
+    let cancelled = false;
+    if (!subscription?.active) {
+      Promise.resolve().then(() => {
+        if (!cancelled) setMessages([]);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
 
-    const syncFromStorage = () => {
+    const fetchMessages = () => {
+      messagesApi
+        .list(subject.slug)
+        .then((res) => {
+          if (cancelled) return;
+          setMessages(
+            (res.messages ?? []).map((m) => ({
+              id: m.id,
+              sender: m.sender,
+              senderName: m.senderName,
+              lessonTitle: m.lessonTitle,
+              text: m.text,
+              sentAt: new Date(m.sentAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            }))
+          );
+          setMsgError('');
+        })
+        .catch(() => {
+          if (!cancelled) setMsgError('Unable to load course messages right now.');
+        });
+    };
+
+    fetchMessages();
+
+    if (toolTab !== 'messenger') {
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const timer = window.setInterval(fetchMessages, 8000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [subject.slug, subscription?.active, toolTab]);
+
+  useEffect(() => {
+    const progressKey = `mws-progress-${subject.slug}`;
+    const id = window.setTimeout(() => {
       try {
         const raw = localStorage.getItem(progressKey);
         if (raw) {
@@ -316,21 +336,9 @@ export function CoursePlayer({
       } catch {
         // ignore storage errors
       }
-      setMessages(loadCourseMessages(subject.slug, subject.name));
-    };
-
-    const id = window.setTimeout(syncFromStorage, 0);
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === progressKey || e.key === messengerKey || e.key === null) {
-        syncFromStorage();
-      }
-    };
-    window.addEventListener('storage', onStorage);
-    return () => {
-      window.clearTimeout(id);
-      window.removeEventListener('storage', onStorage);
-    };
-  }, [subject.slug, subject.name]);
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, [subject.slug]);
 
   const activeLesson = lessons.find((l) => l.id === activeId) ?? lessons[0];
   const courseQuizzes = (backendLessons ?? []).filter((l) => l.postType === 'stm-quizzes');
@@ -508,35 +516,53 @@ export function CoursePlayer({
     const text = msgInput.trim();
     if (!text) return;
 
-    const nextMsg = createCourseMessage('student', studentName, text, activeLesson?.title);
-    const result = appendCourseMessage(subject.slug, subject.name, nextMsg);
-    if (!result.ok) {
-      setMsgError('Unable to save message to browser storage. Please try again.');
-      throw new Error('Storage write failed');
+    try {
+      const res = await messagesApi.send(subject.slug, {
+        content: text,
+        lessonTitle: activeLesson?.title
+      });
+      const m = res.message;
+      setMsgError('');
+      setMsgInput('');
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: m.id,
+          sender: m.sender,
+          senderName: m.senderName,
+          lessonTitle: m.lessonTitle,
+          text: m.text,
+          sentAt: new Date(m.sentAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        }
+      ]);
+    } catch (err) {
+      setMsgError(err instanceof ApiError ? err.message : 'Unable to send message right now.');
+      throw err;
     }
-    setMsgError('');
-    setMsgInput('');
-    setMessages(result.messages);
   }
 
-  function handleEditStudentMessage(id: string, nextText: string) {
-    const result = editCourseMessage(subject.slug, subject.name, id, nextText);
-    if (!result.ok) {
-      setMsgError('Unable to update message in browser storage.');
-      return;
+  async function handleEditStudentMessage(id: string, nextText: string): Promise<boolean> {
+    try {
+      const res = await messagesApi.edit(subject.slug, id, nextText);
+      setMsgError('');
+      setMessages((prev) =>
+        prev.map((m) => (m.id === id ? { ...m, text: res.message.text, edited: true } : m))
+      );
+      return true;
+    } catch (err) {
+      setMsgError(err instanceof ApiError ? err.message : 'Unable to update message.');
+      return false;
     }
-    setMsgError('');
-    setMessages(result.messages);
   }
 
-  function handleDeleteStudentMessage(id: string) {
-    const result = deleteCourseMessage(subject.slug, subject.name, id);
-    if (!result.ok) {
-      setMsgError('Unable to delete message from browser storage.');
-      return;
+  async function handleDeleteStudentMessage(id: string) {
+    try {
+      await messagesApi.remove(subject.slug, id);
+      setMsgError('');
+      setMessages((prev) => prev.filter((m) => m.id !== id));
+    } catch (err) {
+      setMsgError(err instanceof ApiError ? err.message : 'Unable to delete message.');
     }
-    setMsgError('');
-    setMessages(result.messages);
   }
 
   function handleToolTabKeyDown(e: KeyboardEvent<HTMLButtonElement>, current: ToolTab) {
@@ -567,7 +593,9 @@ export function CoursePlayer({
           <span>
             {completedIds.length} / {lessons.length} completed ({progressPct}%)
             {subscription?.active
-              ? ` · Expires in ${subscription.daysRemaining} ${subscription.daysRemaining === 1 ? 'day' : 'days'}`
+              ? subscription.currentPeriodEnd
+                ? ` · Expires ${new Date(subscription.currentPeriodEnd).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}`
+                : ` · Expires in ${subscription.daysRemaining} ${subscription.daysRemaining === 1 ? 'day' : 'days'}`
               : ''}
           </span>
           <div className="learn-progress-track">

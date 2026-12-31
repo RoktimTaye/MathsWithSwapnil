@@ -7,11 +7,12 @@ import { ArrowLeft, ArrowUpRight, BookOpen, Eye, EyeOff, LayoutDashboard, Lock, 
 import { AnimatedThemeToggler } from '@/components/ui/animated-theme-toggler';
 import { CourseChatPanel } from '@/components/ui/CourseChatPanel';
 import { LoaderThree } from '@/components/ui/loader';
+import { LoadingButton } from '@/components/ui/loading-button';
 import { Sidebar, SidebarBody, SidebarButton, SidebarLink } from '@/components/ui/sidebar';
 import { subjects, type Subject } from '@/content/site';
-import { ApiError, authApi, coursesApi, notesApi, type AuthUser, type BackendCourse, type CourseNoteItem } from '@/lib/api';
+import { ApiError, authApi, coursesApi, messagesApi, notesApi, type AuthUser, type BackendCourse, type CourseNoteItem } from '@/lib/api';
 import { mapBackendCourseToSubject } from '@/lib/courses';
-import { appendCourseMessage, createCourseMessage, deleteCourseMessage, editCourseMessage, loadCourseMessages, type CourseMessage } from '@/lib/course-messenger';
+import { type CourseMessage } from '@/lib/course-messenger';
 
 type AdminTab = 'overview' | 'courses' | 'messages';
 
@@ -117,47 +118,71 @@ export function AdminDashboard() {
   useEffect(() => {
     if (!unlocked) return;
     let cancelled = false;
-    const id = window.setTimeout(() => {
-      if (cancelled) return;
-      if (!selectedCourse) {
+    if (!selectedCourse) {
+      Promise.resolve().then(() => {
+        if (cancelled) return;
         setCountsBySlug({});
         setLoadedThread(null);
-        return;
-      }
-      const nextCounts: Record<string, number> = {};
-      for (const s of adminCourses) {
-        nextCounts[s.slug] = loadCourseMessages(s.slug, s.name).length;
-      }
-      setCountsBySlug(nextCounts);
-      const list = loadCourseMessages(selectedCourse.slug, selectedCourse.name);
-      setLoadedThread({ slug: selectedCourse.slug, list });
-    }, 0);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const slug = selectedCourse.slug;
+    Promise.all([messagesApi.counts(), messagesApi.list(slug)])
+      .then(([countsRes, threadRes]) => {
+        if (cancelled) return;
+        setCountsBySlug(countsRes.countsBySlug ?? {});
+        const mapped: CourseMessage[] = (threadRes.messages ?? []).map((m) => ({
+          id: m.id,
+          sender: m.sender,
+          senderName: m.senderName,
+          lessonTitle: m.lessonTitle,
+          text: m.text,
+          sentAt: new Date(m.sentAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        }));
+        setLoadedThread({ slug, list: mapped });
+      })
+      .catch(() => {
+        if (!cancelled) setLoadedThread({ slug, list: [] });
+      });
+
     return () => {
       cancelled = true;
-      window.clearTimeout(id);
     };
-  }, [unlocked, selectedCourse, adminCourses, tab]);
+  }, [unlocked, selectedCourse, tab]);
 
-  async function handleUnlock(e: FormEvent) {
-    e.preventDefault();
+  async function submitUnlock() {
     setAuthError('');
     setAuthLoading(true);
     try {
       const res = await authApi.login({ email: emailInput.trim(), password: passInput });
       if (res.user.role !== 'admin') {
         await authApi.logout().catch(() => {});
-        setAuthError('Admin role required to access this portal.');
-        return;
+        const msg = 'Admin role required to access this portal.';
+        setAuthError(msg);
+        throw new Error(msg);
       }
       setAdminUser(res.user);
       setPassInput('');
     } catch (err) {
-      setAuthError(
-        err instanceof ApiError ? err.message : 'Unable to verify admin session with backend.'
-      );
+      const msg =
+        err instanceof ApiError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : 'Unable to verify admin session with backend.';
+      setAuthError(msg);
+      throw err;
     } finally {
       setAuthLoading(false);
     }
+  }
+
+  function handleUnlock(e: FormEvent) {
+    e.preventDefault();
+    void submitUnlock().catch(() => {});
   }
 
   async function handleUploadCoursePdf(courseSlug: string, courseName: string, file: File | null) {
@@ -256,8 +281,7 @@ export function AdminDashboard() {
 
   async function sendAdminReply() {
     const targetSlug = selectedCourse?.slug;
-    const targetName = selectedCourse?.name;
-    if (!targetSlug || !targetName || !isThreadReady) return;
+    if (!targetSlug || !isThreadReady) return;
     const submittedText = draftsBySlug[targetSlug] ?? '';
     const text = submittedText.trim();
     if (!text) return;
@@ -267,59 +291,87 @@ export function AdminDashboard() {
       throw new Error('Unauthorized');
     }
 
-    const reply = createCourseMessage('admin', adminUser?.fullName || 'Swapnil Boruah', text);
-    const result = appendCourseMessage(targetSlug, targetName, reply);
-    if (!result.ok) {
-      setReplyError('Unable to save reply to browser storage. Please try again.');
-      throw new Error('Storage write failed');
-    }
-    setReplyError('');
-    setDraftsBySlug((prev) =>
-      prev[targetSlug] === submittedText ? { ...prev, [targetSlug]: '' } : prev
-    );
-    setCountsBySlug((prev) => ({ ...prev, [targetSlug]: result.messages.length }));
-    if (selectedSlugRef.current === targetSlug) {
-      setLoadedThread({ slug: targetSlug, list: result.messages });
+    try {
+      const res = await messagesApi.send(targetSlug, { content: text });
+      const m = res.message;
+      const nextItem: CourseMessage = {
+        id: m.id,
+        sender: m.sender,
+        senderName: m.senderName,
+        lessonTitle: m.lessonTitle,
+        text: m.text,
+        sentAt: new Date(m.sentAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      };
+      setReplyError('');
+      setDraftsBySlug((prev) =>
+        prev[targetSlug] === submittedText ? { ...prev, [targetSlug]: '' } : prev
+      );
+      setCountsBySlug((prev) => ({ ...prev, [targetSlug]: (prev[targetSlug] ?? 0) + 1 }));
+      if (selectedSlugRef.current === targetSlug) {
+        setLoadedThread((prev) =>
+          prev && prev.slug === targetSlug
+            ? { slug: targetSlug, list: [...prev.list, nextItem] }
+            : { slug: targetSlug, list: [nextItem] }
+        );
+      }
+    } catch (err) {
+      setReplyError(err instanceof ApiError ? err.message : 'Unable to send reply.');
+      throw err;
     }
   }
 
   async function handleEditAdminMessage(id: string, nextText: string): Promise<boolean> {
     const targetSlug = selectedCourse?.slug;
-    const targetName = selectedCourse?.name;
-    if (!targetSlug || !targetName) return false;
+    if (!targetSlug) return false;
     if (!(await verifyAdminSession())) {
       setReplyError('Admin session expired. Please sign in again.');
       return false;
     }
-    const result = editCourseMessage(targetSlug, targetName, id, nextText);
-    if (!result.ok) {
-      setReplyError('Unable to update message in browser storage.');
+    try {
+      const res = await messagesApi.edit(targetSlug, id, nextText);
+      setReplyError('');
+      if (selectedSlugRef.current === targetSlug) {
+        setLoadedThread((prev) =>
+          prev && prev.slug === targetSlug
+            ? {
+                slug: targetSlug,
+                list: prev.list.map((m) =>
+                  m.id === id ? { ...m, text: res.message.text, edited: true } : m
+                )
+              }
+            : prev
+        );
+      }
+      return true;
+    } catch (err) {
+      setReplyError(err instanceof ApiError ? err.message : 'Unable to update message.');
       return false;
     }
-    setReplyError('');
-    if (selectedSlugRef.current === targetSlug) {
-      setLoadedThread({ slug: targetSlug, list: result.messages });
-    }
-    return true;
   }
 
   async function handleDeleteAdminMessage(id: string) {
     const targetSlug = selectedCourse?.slug;
-    const targetName = selectedCourse?.name;
-    if (!targetSlug || !targetName) return;
+    if (!targetSlug) return;
     if (!(await verifyAdminSession())) {
       setReplyError('Admin session expired. Please sign in again.');
       return;
     }
-    const result = deleteCourseMessage(targetSlug, targetName, id);
-    if (!result.ok) {
-      setReplyError('Unable to delete message from browser storage.');
-      return;
-    }
-    setReplyError('');
-    setCountsBySlug((prev) => ({ ...prev, [targetSlug]: result.messages.length }));
-    if (selectedSlugRef.current === targetSlug) {
-      setLoadedThread({ slug: targetSlug, list: result.messages });
+    try {
+      await messagesApi.remove(targetSlug, id);
+      setReplyError('');
+      setCountsBySlug((prev) => ({
+        ...prev,
+        [targetSlug]: Math.max(0, (prev[targetSlug] ?? 1) - 1)
+      }));
+      if (selectedSlugRef.current === targetSlug) {
+        setLoadedThread((prev) =>
+          prev && prev.slug === targetSlug
+            ? { slug: targetSlug, list: prev.list.filter((m) => m.id !== id) }
+            : prev
+        );
+      }
+    } catch (err) {
+      setReplyError(err instanceof ApiError ? err.message : 'Unable to delete message.');
     }
   }
 
@@ -424,9 +476,16 @@ export function AdminDashboard() {
             </p>
           ) : null}
 
-          <button type="submit" disabled={authLoading} className="button button-red w-full justify-center">
-            <span>{authLoading ? 'Verifying…' : 'Open Admin Dashboard'}</span>
-          </button>
+          <LoadingButton
+            onAction={submitUnlock}
+            pendingLabel="Verifying…"
+            successLabel="Unlocked"
+            errorLabel="Try again"
+            disabled={authLoading}
+            className="w-full !h-11"
+          >
+            Open Admin Dashboard
+          </LoadingButton>
         </form>
       </div>
     );

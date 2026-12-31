@@ -210,16 +210,16 @@ export function CourseChatPanel({
 
                         <div
                           className={cn(
-                            'chat-bubble rounded-2xl px-3.5 py-2 text-sm leading-relaxed shadow-xs break-words [overflow-wrap:anywhere]',
+                            'chat-bubble w-fit max-w-full rounded-2xl px-3.5 py-2 text-sm leading-relaxed shadow-xs break-words [overflow-wrap:anywhere]',
                             isOwn
                               ? 'rounded-br-xs bg-[#ff0000] text-[#fffbfa]'
                               : 'rounded-bl-xs border border-[var(--color-rule)] bg-[var(--color-surface-card)] text-foreground'
                           )}
                         >
-                          <div className="mb-0.5 flex items-center gap-2 whitespace-nowrap text-[10px] opacity-85">
+                          <div className="mb-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] opacity-85">
                             <span className="font-semibold">{msg.senderName}</span>
-                            <span>{msg.sentAt}</span>
-                            {msg.edited ? <span>· edited</span> : null}
+                            <span className="shrink-0 whitespace-nowrap">{msg.sentAt}</span>
+                            {msg.edited ? <span className="shrink-0 whitespace-nowrap">· edited</span> : null}
                           </div>
 
                           {isEditing ? (

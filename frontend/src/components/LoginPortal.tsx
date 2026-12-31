@@ -293,6 +293,15 @@ export function LoginPortal({ returnTo }: { returnTo?: string }) {
           <AuthComponent
             onLogin={handleLogin}
             onRegister={handleRegister}
+            onForgotPassword={async (email) => {
+              await authApi.forgotPassword(email);
+            }}
+            onVerifyResetOtp={async (payload) => {
+              await authApi.verifyResetOtp(payload);
+            }}
+            onResetPassword={async (payload) => {
+              await authApi.resetPassword(payload);
+            }}
             onGoogleAuth={() => {
               window.location.href = `${API_URL}/api/auth/google`;
             }}

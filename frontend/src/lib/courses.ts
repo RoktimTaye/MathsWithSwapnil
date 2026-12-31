@@ -35,6 +35,8 @@ export function mapBackendCourseToSubject(
     isLive: Boolean(course.isLive),
     price: course.priceInr,
     originalPrice,
+    validityDays: course.validityDays,
+    startAt: course.startAt ?? null,
     students: undefined,
     views: course.viewsCount ?? 0,
     order: index + 1,

@@ -20,6 +20,7 @@ export type BackendCourse = {
   priceInr: number;
   originalPriceInr: number | null;
   validityDays?: number;
+  startAt?: string | null;
   thumbnailUrl?: string | null;
   isLive?: boolean;
   viewsCount?: number;
@@ -134,6 +135,21 @@ export const authApi = {
   logout: () =>
     apiFetch<{ ok: boolean }>('/api/auth/logout', {
       method: 'POST'
+    }),
+  forgotPassword: (email: string) =>
+    apiFetch<{ message: string }>('/api/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email })
+    }),
+  verifyResetOtp: (payload: { email: string; otp: string }) =>
+    apiFetch<{ valid: boolean }>('/api/auth/verify-reset-otp', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  resetPassword: (payload: { email: string; otp: string; password: string }) =>
+    apiFetch<{ ok: boolean }>('/api/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify(payload)
     })
 };
 
@@ -239,4 +255,49 @@ export const notesApi = {
     apiFetch<{ ok: boolean; id: string }>(`/api/admin/notes/${encodeURIComponent(id)}`, {
       method: 'DELETE'
     })
+};
+
+export type BackendCourseMessage = {
+  id: string;
+  studentId: string;
+  sender: 'student' | 'admin';
+  senderName: string;
+  lessonTitle?: string;
+  text: string;
+  sentAt: string;
+};
+
+export const messagesApi = {
+  counts: () =>
+    apiFetch<{ countsBySlug: Record<string, number> }>('/api/admin/messages/counts'),
+  list: (slug: string) =>
+    apiFetch<{ messages: BackendCourseMessage[] }>(
+      `/api/courses/${encodeURIComponent(slug)}/messages`
+    ),
+  send: (
+    slug: string,
+    payload: { content: string; lessonTitle?: string; studentId?: string }
+  ) =>
+    apiFetch<{ message: BackendCourseMessage }>(
+      `/api/courses/${encodeURIComponent(slug)}/messages`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      }
+    ),
+  edit: (slug: string, id: string, content: string) =>
+    apiFetch<{ message: BackendCourseMessage }>(
+      `/api/courses/${encodeURIComponent(slug)}/messages/${encodeURIComponent(id)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ content })
+      }
+    ),
+  remove: (slug: string, id: string) =>
+    apiFetch<{ ok: boolean; id: string }>(
+      `/api/courses/${encodeURIComponent(slug)}/messages/${encodeURIComponent(id)}`,
+      {
+        method: 'DELETE'
+      }
+    )
 };

@@ -1,0 +1,148 @@
+# Maths With Swapnil — Updates & Production Deployment Guide
+
+This document summarizes all recent backend/frontend additions and provides the step-by-step production deployment checklist for **Vercel (Frontend)** and **Render / Railway (Backend)**.
+
+> **Branch Policy:** Keep `dev-frontend` and `dev-backend` separate — **never merge** them, and **never commit** `.env*` or Google service-account JSON files.
+
+---
+
+## 1. What Was Added & Updated
+
+### Backend (`dev-backend`)
+- **2-Way Discord Course Messenger**
+  - [`backend/src/lib/discord-messenger.ts`](../mws-backend/backend/src/lib/discord-messenger.ts): Connects on server startup (`startDiscordBot()`), auto-creates a `Course Doubts` category, per-course text channels, and per-student threads (`Name (email)`). Forwards student doubts to Discord and syncs admin replies from Discord threads back into Neon `course_messages`.
+  - [`backend/src/db/schema.ts`](../mws-backend/backend/src/db/schema.ts): Added `discord_threads` table (`course_id`, `student_id`, `channel_id`, `thread_id`, `created_at`).
+  - [`backend/src/routes/messages.ts`](../mws-backend/backend/src/routes/messages.ts): Triggers `forwardStudentMessageToDiscord(...)` when students post messages.
+  - [`backend/src/server.ts`](../mws-backend/backend/src/server.ts): Starts `startDiscordBot()` on boot (safe no-op when `DISCORD_BOT_TOKEN` / `DISCORD_GUILD_ID` are unset).
+- **6-Digit Email OTP Password Reset (Brevo / SMTP)**
+  - [`backend/src/lib/mailer.ts`](../mws-backend/backend/src/lib/mailer.ts): Nodemailer SMTP transport (`sendPasswordResetOtpEmail`) with clean centered OTP email template.
+  - [`backend/src/routes/auth.ts`](../mws-backend/backend/src/routes/auth.ts):
+    - `POST /api/auth/forgot-password`: Returns `404` (`No account found with this email. Please create an account first.`) for unregistered emails; otherwise invalidates old OTPs, generates a 6-digit OTP (15-min TTL), and emails it.
+    - `POST /api/auth/verify-reset-otp`: Validates `{ email, otp }` without consuming the token so the UI can auto-verify as soon as 6 digits are entered.
+    - `POST /api/auth/reset-password`: Verifies `{ email, otp, password }`, updates `passwordHash`, marks OTP used, and revokes old sessions.
+    - `POST /api/auth/login`: Returns `404` (`No account found with this email. Please create an account first.`) for unregistered emails and `401` (`Invalid password. Please try again.`) for wrong passwords.
+  - [`backend/src/env.ts`](../mws-backend/backend/src/env.ts): Added optional `DISCORD_BOT_TOKEN`, `DISCORD_GUILD_ID`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`.
+- **Google OAuth Auto-Registration**
+  - [`backend/src/routes/auth.ts`](../mws-backend/backend/src/routes/auth.ts) (`/api/auth/google/callback`): Automatically registers new verified Google users into Neon `profiles` and logs returning users in.
+- **Private Google Drive PDF Notes**
+  - Server-side PDF rendering with email/date watermarking, per-course uploads/deletes from `/adminswapnil`, and protected `/notes` viewer.
+
+### Frontend (`dev-frontend`)
+- **Course Player Messenger Polling & Bubble Fix**
+  - `frontend/src/components/CoursePlayer.tsx`: Polls `messagesApi.list(subject.slug)` every `8000ms` while the Messenger tab is active so Discord replies appear automatically.
+  - `frontend/src/components/ui/CourseChatPanel.tsx`: Fixed sender/timestamp header wrapping (`flex-wrap`, `w-fit max-w-full`) so timestamps never overflow message bubbles.
+- **2-Step 6-Box OTP Password Reset UI**
+  - `frontend/src/lib/api.ts`: Added `authApi.forgotPassword`, `authApi.verifyResetOtp`, and `authApi.resetPassword`.
+  - `frontend/src/components/LoginPortal.tsx` & `frontend/src/components/ui/sign-up.tsx`: Added 6-box OTP entry with auto-advance, paste support, live `15:00` countdown, automatic verification on the 6th digit, red error state (`Incorrect code, please try again`), Resend code, and **Set new password** step.
+
+---
+
+## 2. Database Migration (Run Before Live Traffic)
+
+In `backend` (with production `DATABASE_URL` set):
+```bash
+npx drizzle-kit push --force
+```
+This ensures all tables—including `discord_threads`, `course_messages`, `course_notes`, `password_reset_tokens`, `enrollments`, `sessions`, and `profiles`—exist in production Neon.
+
+---
+
+## 3. Backend Deployment (Render / Railway / Fly.io)
+
+- **Root Directory:** `backend`
+- **Build Command:** `npm install && npm run build`
+- **Start Command:** `npm start`
+
+### Production Environment Variables
+```env
+NODE_ENV=production
+APP_ENV=production
+PORT=4000
+
+# Must match your exact live frontend origin (apex domain, no trailing slash)
+CORS_ORIGIN=https://mathswithswapnil.com
+FRONTEND_URL=https://mathswithswapnil.com
+
+# Neon Postgres
+DATABASE_URL=postgresql://...
+
+# WordPress MySQL + REST API
+WP_DB_HOST=...
+WP_DB_PORT=3306
+WP_DB_USER=...
+WP_DB_PASSWORD=...
+WP_DB_NAME=...
+WP_DB_PREFIX=wp_
+WP_DB_SSL=true
+WP_API_URL=https://cms.mathswithswapnil.com/wp-json
+WP_API_USER=...
+WP_API_APP_PASSWORD=...
+
+# Razorpay (Live Mode)
+RAZORPAY_KEY_ID=rzp_live_...
+RAZORPAY_KEY_SECRET=...
+RAZORPAY_WEBHOOK_SECRET=...
+
+# Google OAuth
+GOOGLE_CLIENT_ID=...
+GOOGLE_CLIENT_SECRET=...
+GOOGLE_REDIRECT_URI=https://api.mathswithswapnil.com/api/auth/google/callback
+
+# Google Drive Private Notes
+GOOGLE_DRIVE_NOTES_FOLDER_ID=1NeHLsHSkTGpXdT1a_a5LSYehhHaODYbl
+GOOGLE_SERVICE_ACCOUNT_EMAIL=...
+GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
+
+# Discord 2-Way Course Messenger
+DISCORD_GUILD_ID=1588283946419093671
+DISCORD_BOT_TOKEN=<reset-and-paste-new-token-for-prod>
+
+# Brevo SMTP (Password Reset OTP)
+SMTP_HOST=smtp-relay.brevo.com
+SMTP_PORT=587
+SMTP_USER=<brevo-smtp-login>
+SMTP_PASS=<generate-fresh-smtp-key-for-prod>
+MAIL_FROM=Maths With Swapnil <boruahswapnil30@gmail.com>
+```
+
+---
+
+## 4. Frontend Deployment (Vercel)
+
+- **Root Directory:** `frontend`
+- **Build Command:** `npm run build`
+- **Domain Redirect:** In Vercel → **Settings → Domains**, configure `www.mathswithswapnil.com` to redirect to `mathswithswapnil.com` (apex) so cookies and CORS always match `CORS_ORIGIN`.
+
+### Production Environment Variables
+```env
+NEXT_PUBLIC_API_URL=https://api.mathswithswapnil.com
+NEXT_PUBLIC_RAZORPAY_KEY_ID=rzp_live_...
+```
+
+---
+
+## 5. External Dashboards Checklist
+
+1. **Google Cloud Console (OAuth)**
+   - **Authorized JavaScript origins:** `https://mathswithswapnil.com`
+   - **Authorized redirect URIs:** `https://api.mathswithswapnil.com/api/auth/google/callback`
+2. **Razorpay Dashboard**
+   - Switch to **Live Mode** and update `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET`.
+   - Set Webhook URL to `https://api.mathswithswapnil.com/api/payments/webhook` for `payment.captured` and `order.paid` and copy `RAZORPAY_WEBHOOK_SECRET`.
+3. **Discord Developer Portal & Keep-Alive**
+   - Reset `DISCORD_BOT_TOKEN` before production and ensure **Message Content Intent** remains ON.
+   - If hosting the backend on Render's free tier, add a free **UptimeRobot** HTTP monitor pinging `https://api.mathswithswapnil.com/health` every **5 minutes** so the server stays awake and the Discord bot receives thread replies immediately.
+4. **Brevo SMTP**
+   - Generate a fresh SMTP key for production. Optionally verify your `mathswithswapnil.com` domain in Brevo so `MAIL_FROM` can use `no-reply@mathswithswapnil.com`.
+5. **Test Account Cleanup (Optional)**
+   - Remove the local test user `discordtest@mathswithswapnil.com` from Neon `profiles` if using the same database in production.
+
+---
+
+## 6. Post-Deployment Smoke Test
+
+1. Visit `https://mathswithswapnil.com` and verify WordPress courses & media load.
+2. Test **Continue with Google** on `/login` and confirm redirect back to the Student Workspace.
+3. Test **Forgot password?** with an unregistered email (expect `No account found...`), then with a registered email (expect 6-digit OTP email, auto-verify on 6th digit, and password reset).
+4. Test `/adminswapnil` PDF upload/delete and `/notes/[id]` watermarked viewer.
+5. Test **Course Player → Messenger**: send a student doubt → verify `Course Doubts` channel + thread in Discord → reply in Discord → verify reply appears in Course Player within 8 seconds.
