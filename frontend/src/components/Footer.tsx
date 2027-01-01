@@ -22,6 +22,7 @@ export function Footer() {
       regards="Warm Regards,"
       signatureText="Swapnil Boruah"
       signatureLabel="Signed, Swapnil Boruah"
+      fontScript="var(--font-script), 'Snell Roundhand', 'Segoe Script', cursive"
       note={{
         kicker: `${site.location} · ${site.region}`,
         text: 'Concept-led mathematics for ADRE, Assam government exams, aptitude and quantitative mathematics.',
