@@ -1,0 +1,51 @@
+services:
+  - type: web
+    name: mathswithswapnil-backend
+    runtime: node
+    rootDir: backend
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: APP_ENV
+        value: production
+      - key: CORS_ORIGIN
+        value: https://mathswithswapnil.com
+      - key: FRONTEND_URL
+        value: https://mathswithswapnil.com
+      - key: DATABASE_URL
+        sync: false
+      - key: WP_API_URL
+        value: https://cms.mathswithswapnil.com
+      - key: WP_API_USER
+        sync: false
+      - key: WP_API_APP_PASSWORD
+        sync: false
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REDIRECT_URI
+        value: https://api.mathswithswapnil.com/api/auth/google/callback
+      - key: GOOGLE_DRIVE_NOTES_FOLDER_ID
+        sync: false
+      - key: GOOGLE_SERVICE_ACCOUNT_EMAIL
+        sync: false
+      - key: GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY
+        sync: false
+      - key: DISCORD_GUILD_ID
+        sync: false
+      - key: DISCORD_BOT_TOKEN
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: MAIL_FROM
+        sync: false

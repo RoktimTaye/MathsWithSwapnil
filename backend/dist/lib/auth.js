@@ -1,0 +1,82 @@
+import { and, eq, gt } from 'drizzle-orm';
+import { getDb } from '../db/index.js';
+import { profiles, sessions } from '../db/schema.js';
+import { generateToken, hashToken } from './crypto.js';
+import { buildCookie, clearCookie, HttpError, parseCookies } from './http.js';
+export const SESSION_COOKIE_NAME = 'mws_session';
+const DEFAULT_SESSION_TTL_DAYS = 7;
+export function getSessionTtlSec() {
+    const days = Number(process.env.SESSION_TTL_DAYS || DEFAULT_SESSION_TTL_DAYS);
+    const safeDays = Number.isFinite(days) && days > 0 && days <= 30 ? days : DEFAULT_SESSION_TTL_DAYS;
+    return safeDays * 24 * 60 * 60;
+}
+export async function createSession(userId) {
+    const db = getDb(false);
+    const rawToken = generateToken();
+    const tokenHash = hashToken(rawToken);
+    const ttlSec = getSessionTtlSec();
+    const expiresAt = new Date(Date.now() + ttlSec * 1000);
+    await db.insert(sessions).values({
+        userId,
+        tokenHash,
+        expiresAt,
+    });
+    return { cookie: buildCookie(SESSION_COOKIE_NAME, rawToken, { maxAgeSec: ttlSec }) };
+}
+export async function destroySession(req) {
+    const rawToken = parseCookies(req.headers.cookie)[SESSION_COOKIE_NAME];
+    if (rawToken) {
+        const db = getDb(false);
+        await db.delete(sessions).where(eq(sessions.tokenHash, hashToken(rawToken)));
+    }
+    return clearCookie(SESSION_COOKIE_NAME);
+}
+export async function getOptionalUser(req) {
+    const rawToken = parseCookies(req.headers.cookie)[SESSION_COOKIE_NAME];
+    if (!rawToken)
+        return null;
+    const db = getDb(false);
+    const now = new Date();
+    const sessionRows = await db
+        .select({ userId: sessions.userId })
+        .from(sessions)
+        .where(and(eq(sessions.tokenHash, hashToken(rawToken)), gt(sessions.expiresAt, now)))
+        .limit(1);
+    const session = sessionRows[0];
+    if (!session)
+        return null;
+    const rows = await db
+        .select({
+        id: profiles.id,
+        email: profiles.email,
+        fullName: profiles.fullName,
+        role: profiles.role,
+    })
+        .from(profiles)
+        .where(eq(profiles.id, session.userId))
+        .limit(1);
+    const user = rows[0];
+    if (!user)
+        return null;
+    return {
+        id: user.id,
+        email: user.email,
+        fullName: user.fullName,
+        role: user.role === 'admin' ? 'admin' : 'student',
+    };
+}
+export async function requireAuth(req) {
+    const user = await getOptionalUser(req);
+    if (!user) {
+        throw new HttpError(401, 'Authentication required');
+    }
+    return user;
+}
+export async function requireRole(req, allowed) {
+    const user = await requireAuth(req);
+    const roles = Array.isArray(allowed) ? allowed : [allowed];
+    if (!roles.includes(user.role)) {
+        throw new HttpError(403, 'Forbidden');
+    }
+    return user;
+}
