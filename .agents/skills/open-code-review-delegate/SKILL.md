@@ -52,9 +52,12 @@ This outputs:
 
 ```bash
 gh api repos/<owner>/<repo>/pulls/<number> --jq '.base.sha, .head.sha'
-git fetch --no-tags --no-write-fetch-head https://github.com/<owner>/<repo>.git <base-sha> refs/pull/<number>/head
+git -c credential.helper= -c credential.helper='!gh auth git-credential' fetch --no-tags --no-write-fetch-head https://github.com/<owner>/<repo>.git <base-sha> refs/pull/<number>/head:refs/remotes/pr-review/<number>
+# Verify fetched PR head matches the API head SHA before previewing:
+test "$(git rev-parse refs/remotes/pr-review/<number>)" = "<head-sha>"
 ocr delegate preview --format json --from <base-sha> --to <head-sha>
 ```
+If the `git rev-parse` check fails (the PR updated after the API call), stop and rerun from the `gh api` step rather than previewing a mismatched SHA.
 
 Range mode requires enough local history to resolve the merge-base between the base and head commits. In a shallow clone, fetching both commits may not be sufficient; deepen or unshallow the clone if needed.
 

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { AnimatePresence, motion, useMotionValue, useReducedMotion } from "framer-motion";
+import { AnimatePresence, motion, useIsPresent, useMotionValue, useReducedMotion } from "framer-motion";
 import { X } from "lucide-react";
 
 export interface CurvedNavItem {
@@ -149,6 +149,79 @@ const Curve: React.FC = () => {
   );
 };
 
+function DrawerPanel({
+  menuRef,
+  reduceMotion,
+  brandLabel,
+  onOpenChange,
+  triggerRef,
+  navItems,
+  footer,
+}: {
+  menuRef?: React.RefObject<HTMLDivElement | null>;
+  reduceMotion: boolean | null;
+  brandLabel: string;
+  onOpenChange: (open: boolean) => void;
+  triggerRef?: React.RefObject<HTMLButtonElement | null>;
+  navItems: CurvedNavItem[];
+  footer?: React.ReactNode;
+}) {
+  const isPresent = useIsPresent();
+
+  return (
+    <motion.div
+      ref={menuRef}
+      key="curved-menu-drawer"
+      id="site-menu"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Main menu"
+      aria-hidden={!isPresent || undefined}
+      inert={!isPresent ? true : undefined}
+      variants={reduceMotion ? undefined : MENU_SLIDE_ANIMATION}
+      initial={reduceMotion ? { opacity: 0 } : "initial"}
+      animate={reduceMotion ? { opacity: 1 } : "enter"}
+      exit={reduceMotion ? { opacity: 0 } : "exit"}
+      className="fixed inset-y-0 right-0 z-[var(--z-modal)] w-screen max-w-md bg-[var(--color-accent)] text-[var(--color-accent-ink)] shadow-2xl"
+    >
+      <Curve />
+      <div className="relative z-10 flex h-[100dvh] flex-col justify-between overflow-y-auto px-6 pb-8 pt-5 sm:px-10">
+        <div>
+          <div className="flex min-h-[52px] items-center justify-between border-b border-white/25 pb-3">
+            <span className="text-sm font-semibold tracking-tight">{brandLabel}</span>
+            <button
+              type="button"
+              onClick={() => {
+                onOpenChange(false);
+                triggerRef?.current?.focus();
+              }}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-[var(--color-accent-ink)] transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent-ink)]"
+            >
+              <span>Close</span>
+              <X className="h-5 w-5" aria-hidden="true" />
+            </button>
+          </div>
+
+          <nav aria-label="Mobile navigation" className="mt-4">
+            {navItems.map((item, index) => (
+              <NavLink
+                key={item.href}
+                {...item}
+                setIsActive={onOpenChange}
+                index={index + 1}
+              />
+            ))}
+          </nav>
+        </div>
+
+        {footer ? (
+          <div className="mt-6 border-t border-white/25 pt-4">{footer}</div>
+        ) : null}
+      </div>
+    </motion.div>
+  );
+}
+
 export function CurvedMenuDrawer({
   open,
   onOpenChange,
@@ -163,54 +236,15 @@ export function CurvedMenuDrawer({
   return (
     <AnimatePresence mode="wait">
       {open ? (
-        <motion.div
-          ref={menuRef}
-          key="curved-menu-drawer"
-          id="site-menu"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Main menu"
-          variants={reduceMotion ? undefined : MENU_SLIDE_ANIMATION}
-          initial={reduceMotion ? { opacity: 0 } : "initial"}
-          animate={reduceMotion ? { opacity: 1 } : "enter"}
-          exit={reduceMotion ? { opacity: 0 } : "exit"}
-          className="fixed inset-y-0 right-0 z-[var(--z-modal)] w-screen max-w-md bg-[var(--color-accent)] text-[var(--color-accent-ink)] shadow-2xl"
-        >
-          <Curve />
-          <div className="relative z-10 flex h-[100dvh] flex-col justify-between overflow-y-auto px-6 pb-8 pt-5 sm:px-10">
-            <div>
-              <div className="flex min-h-[52px] items-center justify-between border-b border-white/25 pb-3">
-                <span className="text-sm font-semibold tracking-tight">{brandLabel}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onOpenChange(false);
-                    triggerRef?.current?.focus();
-                  }}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-[var(--color-accent-ink)] transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent-ink)]"
-                >
-                  <span>Close</span>
-                  <X className="h-5 w-5" aria-hidden="true" />
-                </button>
-              </div>
-
-              <nav aria-label="Mobile navigation" className="mt-4">
-                {navItems.map((item, index) => (
-                  <NavLink
-                    key={item.href}
-                    {...item}
-                    setIsActive={onOpenChange}
-                    index={index + 1}
-                  />
-                ))}
-              </nav>
-            </div>
-
-            {footer ? (
-              <div className="mt-6 border-t border-white/25 pt-4">{footer}</div>
-            ) : null}
-          </div>
-        </motion.div>
+        <DrawerPanel
+          menuRef={menuRef}
+          reduceMotion={reduceMotion}
+          brandLabel={brandLabel}
+          onOpenChange={onOpenChange}
+          triggerRef={triggerRef}
+          navItems={navItems}
+          footer={footer}
+        />
       ) : null}
     </AnimatePresence>
   );

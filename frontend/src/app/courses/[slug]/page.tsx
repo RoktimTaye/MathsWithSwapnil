@@ -74,7 +74,9 @@ export default async function CourseDetailPage({ params }: { params: Promise<{ s
       <main id="main" className="course-detail-page">
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(courseJsonLd) }}
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify(courseJsonLd).replace(/</g, '\\u003c')
+          }}
         />
         <section className="detail-hero" data-story-hero>
           <div className="container detail-hero-grid">

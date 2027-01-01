@@ -61,10 +61,13 @@ export function CourseChatPanel({
   const composerInputRef = useRef<HTMLInputElement>(null);
   const editBtnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const lastCountRef = useRef(0);
+  const nearBottomRef = useRef(true);
 
   const [showEmojis, setShowEmojis] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const editingIdRef = useRef<string | null>(null);
+  const editRevisionRef = useRef(0);
+  const savingEditRef = useRef(false);
   const [editDraft, setEditDraft] = useState('');
 
   useEffect(() => {
@@ -72,28 +75,53 @@ export function CourseChatPanel({
   }, [editingId]);
 
   useEffect(() => {
-    const scrollToBottom = (smooth: boolean) => {
-      const viewport = scrollWrapRef.current?.querySelector(
+    const viewport = scrollWrapRef.current?.querySelector(
+      '[data-slot="scroll-area-viewport"]'
+    ) as HTMLElement | null;
+    if (!viewport) return;
+
+    const updateNearBottom = () => {
+      nearBottomRef.current =
+        viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 64;
+    };
+    updateNearBottom();
+    viewport.addEventListener('scroll', updateNearBottom, { passive: true });
+    return () => viewport.removeEventListener('scroll', updateNearBottom);
+  }, [loading]);
+
+  useEffect(() => {
+    const getViewport = () =>
+      scrollWrapRef.current?.querySelector(
         '[data-slot="scroll-area-viewport"]'
       ) as HTMLElement | null;
+
+    const scrollToBottom = (smooth: boolean) => {
+      const viewport = getViewport();
       if (!viewport) return;
       viewport.scrollTo({
         top: viewport.scrollHeight,
         behavior: smooth ? 'smooth' : 'auto'
       });
+      nearBottomRef.current = true;
     };
 
+    const isInitialLoad = lastCountRef.current === 0 && messages.length > 0;
     const isNewMessage = lastCountRef.current > 0 && messages.length > lastCountRef.current;
+    const shouldAutoScroll = isInitialLoad || (isNewMessage && nearBottomRef.current);
     lastCountRef.current = messages.length;
 
-    const raf = requestAnimationFrame(() => scrollToBottom(isNewMessage));
-    const timer = window.setTimeout(() => scrollToBottom(isNewMessage), 80);
+    let raf = 0;
+    let timer = 0;
+    if (shouldAutoScroll) {
+      raf = requestAnimationFrame(() => scrollToBottom(isNewMessage));
+      timer = window.setTimeout(() => scrollToBottom(isNewMessage), 80);
+    }
 
     const listEl = listRef.current;
     const mo = listEl
       ? new MutationObserver((mutations) => {
           const addedMessage = mutations.some((m) => m.addedNodes.length > 0);
-          if (addedMessage) {
+          if (addedMessage && nearBottomRef.current) {
             scrollToBottom(true);
           }
         })
@@ -103,8 +131,8 @@ export function CourseChatPanel({
     }
 
     return () => {
-      cancelAnimationFrame(raf);
-      window.clearTimeout(timer);
+      if (raf) cancelAnimationFrame(raf);
+      if (timer) window.clearTimeout(timer);
       mo?.disconnect();
     };
   }, [messages.length, loading]);
@@ -116,12 +144,14 @@ export function CourseChatPanel({
   }
 
   function startEdit(msg: CourseMessage) {
+    editRevisionRef.current += 1;
     editingIdRef.current = msg.id;
     setEditingId(msg.id);
     setEditDraft(msg.text);
   }
 
   function cancelEdit(id: string) {
+    editRevisionRef.current += 1;
     editingIdRef.current = null;
     setEditingId(null);
     setEditDraft('');
@@ -129,12 +159,19 @@ export function CourseChatPanel({
   }
 
   async function commitEdit(id: string) {
+    if (savingEditRef.current) return;
+    const saveRevision = editRevisionRef.current;
     const trimmed = editDraft.trim();
     if (trimmed && onEditMessage) {
-      const ok = await onEditMessage(id, trimmed);
-      if (ok === false) return;
+      savingEditRef.current = true;
+      try {
+        const ok = await onEditMessage(id, trimmed);
+        if (ok === false) return;
+      } finally {
+        savingEditRef.current = false;
+      }
     }
-    if (editingIdRef.current === id) {
+    if (editingIdRef.current === id && editRevisionRef.current === saveRevision) {
       editingIdRef.current = null;
       setEditingId(null);
       setEditDraft('');
@@ -249,8 +286,12 @@ export function CourseChatPanel({
                               <input
                                 type="text"
                                 value={editDraft}
-                                onChange={(e) => setEditDraft(e.target.value)}
+                                onChange={(e) => {
+                                  editRevisionRef.current += 1;
+                                  setEditDraft(e.target.value);
+                                }}
                                 onKeyDown={(e) => {
+                                  if (e.nativeEvent.isComposing) return;
                                   if (e.key === 'Enter') {
                                     e.preventDefault();
                                     commitEdit(msg.id);

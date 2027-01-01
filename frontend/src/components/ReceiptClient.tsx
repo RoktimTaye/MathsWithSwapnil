@@ -20,15 +20,21 @@ export function ReceiptClient({ initialSlug }: { initialSlug?: string }) {
   const [receipt, setReceipt] = useState<PaymentReceiptData | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [verifyError, setVerifyError] = useState(false);
+  const [needsSignIn, setNeedsSignIn] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
   const [statusNote, setStatusNote] = useState("");
 
   useEffect(() => {
     let cancelled = false;
     const saved = loadLastReceipt();
-    if (!saved) {
+    if (!saved || !saved.customerEmail) {
+      if (saved && !saved.customerEmail) {
+        clearLastReceipt();
+      }
       Promise.resolve().then(() => {
         if (!cancelled) {
+          setReceipt(null);
+          setNeedsSignIn(false);
           setVerifyError(false);
           setLoaded(true);
         }
@@ -44,30 +50,25 @@ export function ReceiptClient({ initialSlug }: { initialSlug?: string }) {
         if (cancelled) return;
         const currentEmail = res.user?.email?.toLowerCase();
         const receiptEmail = saved.customerEmail?.toLowerCase();
-        if (receiptEmail && currentEmail && receiptEmail !== currentEmail) {
+        if (!currentEmail || !receiptEmail || receiptEmail !== currentEmail) {
           clearLastReceipt();
           setReceipt(null);
         } else {
           setReceipt(saved);
         }
         setVerifyError(false);
+        setNeedsSignIn(false);
       })
       .catch((err) => {
         if (cancelled) return;
         if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
-          if (saved.customerEmail) {
-            clearLastReceipt();
-            setReceipt(null);
-          } else {
-            setReceipt(saved);
-          }
-          setVerifyError(false);
-        } else if (saved.customerEmail) {
           setReceipt(null);
-          setVerifyError(true);
-        } else {
-          setReceipt(saved);
+          setNeedsSignIn(true);
           setVerifyError(false);
+        } else {
+          setReceipt(null);
+          setNeedsSignIn(false);
+          setVerifyError(true);
         }
       })
       .finally(() => {
@@ -93,6 +94,40 @@ export function ReceiptClient({ initialSlug }: { initialSlug?: string }) {
     return (
       <div className="flex min-h-[320px] items-center justify-center">
         <LoaderThree className="h-14 w-14" />
+      </div>
+    );
+  }
+
+  if (needsSignIn) {
+    const returnTarget = initialSlug ? `/receipt?course=${encodeURIComponent(initialSlug)}` : '/receipt';
+    return (
+      <div className="mx-auto max-w-lg py-16 text-center space-y-5">
+        <p className="text-sm font-medium text-[var(--color-accent)]">Razorpay receipt</p>
+        <h1 className="text-2xl font-semibold tracking-tight text-[var(--color-ink)]">
+          Sign in to view your receipt
+        </h1>
+        <p className="text-sm text-[var(--color-muted)]">
+          Your receipt is saved, but you need to sign in to verify your account before viewing it.
+        </p>
+        <div className="flex flex-wrap justify-center gap-3 pt-2">
+          <Link
+            href={`/login?returnTo=${encodeURIComponent(returnTarget)}`}
+            className="button button-red"
+          >
+            Sign in
+          </Link>
+          <button
+            type="button"
+            className="button button-ghost"
+            onClick={() => {
+              setLoaded(false);
+              setNeedsSignIn(false);
+              setRetryKey((k) => k + 1);
+            }}
+          >
+            Retry Check
+          </button>
+        </div>
       </div>
     );
   }

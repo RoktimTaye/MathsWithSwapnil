@@ -486,7 +486,7 @@ const CSS =
   ".stt.is-signed .stt-sign path{transition:stroke-dashoffset var(--d,1s) cubic-bezier(.55,.1,.35,1) var(--w,0s);stroke-dashoffset:0}" +
   ".stt-sign-text{display:block;font-family:var(--stt-script);font-size:clamp(40px,5.4cqw,76px);line-height:1.1;padding:0 .2em;clip-path:inset(-20% 100% -20% 0);transition:clip-path 1.6s cubic-bezier(.55,.1,.35,1)}" +
   ".stt.is-signed .stt-sign-text{clip-path:inset(-20% -10% -20% 0)}" +
-  ".stt-letter{position:absolute;z-index:1;left:50%;bottom:calc(100% - var(--tuck));--tuck:clamp(30px,4cqw,60px);width:min(620px,calc(100% - clamp(48px,16cqw,120px)));height:calc(var(--r) * 2.46 - var(--r) * .14 + var(--tuck));transform:translate(-50%,calc(var(--r) * 1.2));opacity:0;pointer-events:none;transition:transform .7s " + EASE + ",opacity .25s ease;background:#f7f3ea;color:var(--stt-ink);border-radius:4px 4px 0 0;box-shadow:0 -1px 0 rgba(0,0,0,.04),0 10px 30px rgba(0,0,0,.25);padding:clamp(12px,1.9cqw,26px) clamp(16px,2.6cqw,36px) var(--tuck);display:flex;flex-direction:column;justify-content:center;gap:clamp(6px,1cqw,12px);overflow:hidden}" +
+  ".stt-letter{position:absolute;z-index:1;left:50%;bottom:calc(100% - var(--tuck));--tuck:clamp(30px,4cqw,60px);width:min(620px,calc(100% - clamp(48px,16cqw,120px)));min-height:calc(var(--r) * 2.46 - var(--r) * .14 + var(--tuck));max-height:min(74dvh,calc(var(--r) * 3.1));transform:translate(-50%,calc(var(--r) * 1.2));opacity:0;pointer-events:none;transition:transform .7s " + EASE + ",opacity .25s ease;background:#f7f3ea;color:var(--stt-ink);border-radius:4px 4px 0 0;box-shadow:0 -1px 0 rgba(0,0,0,.04),0 10px 30px rgba(0,0,0,.25);padding:clamp(12px,1.9cqw,26px) clamp(16px,2.6cqw,36px) var(--tuck);display:flex;flex-direction:column;justify-content:center;gap:clamp(6px,1cqw,12px);overflow-y:auto}" +
   ".stt-letter::before{content:'';position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(transparent 0 calc(1.7em - 1px),rgba(30,60,140,.07) calc(1.7em - 1px) 1.7em);opacity:.9}" +
   ".stt-letter::after{content:'';position:absolute;inset:0;pointer-events:none;background-image:" + GRAIN + ";background-size:220px;opacity:calc(var(--stt-grain) * .8);mix-blend-mode:soft-light}" +
   ".stt.is-open .stt-letter{opacity:1;pointer-events:auto;transform:translate(-50%,0);transition:transform .9s .3s " + EASE + ",opacity .35s .25s ease}" +
@@ -781,7 +781,7 @@ export default function StringTieFooter({
     const p = scrollProgress(rect.top, rect.height, window.innerHeight)
     const started = s.seenAt > 0 && now - s.seenAt > (s.reduced ? 0 : 900)
     const target = s.intent === "sealed" && started && now >= s.holdUntil ? p : 0
-    s.wind = s.reduced ? target : stepWind(s.wind, target, dt, s.fast ? 1.5 : 0.85)
+    s.wind = s.reduced ? (s.intent === "sealed" ? 1 : 0) : stepWind(s.wind, target, dt, s.fast ? 1.5 : 0.85)
     if (s.wind === target) s.fast = false
     const locked = s.wind * (SEGMENTS + 1)
 
@@ -833,7 +833,16 @@ export default function StringTieFooter({
       s.open = true
       setOpen(true)
     }
-    if (s.visible) s.raf = requestAnimationFrame(loop)
+    const waitingDelay = s.intent === "sealed" && (!started || now < s.holdUntil)
+    const settled =
+      s.reduced ||
+      (!waitingDelay &&
+        !s.drag &&
+        !s.ptr &&
+        Math.abs(s.wind - target) < 0.0005)
+    if (s.visible && (!settled || waitingDelay)) {
+      s.raf = requestAnimationFrame(loop)
+    }
   }, [draw])
 
   const wake = React.useCallback(() => {
@@ -850,6 +859,7 @@ export default function StringTieFooter({
     s.reduced = !!mq?.matches
     const onMq = () => {
       s.reduced = !!mq?.matches
+      wake()
     }
     mq?.addEventListener?.("change", onMq)
 

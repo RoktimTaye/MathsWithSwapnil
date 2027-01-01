@@ -172,15 +172,29 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     headers.set('Content-Type', 'application/json');
   }
 
-  const res = await fetch(`${API_URL}${path}`, {
-    ...init,
-    headers,
-    credentials: 'include',
-    cache: 'no-store'
-  });
+  const controller = init.signal ? null : new AbortController();
+  const timeoutId = controller ? globalThis.setTimeout(() => controller.abort(), 20000) : null;
 
-  const isJson = res.headers.get('content-type')?.includes('application/json');
-  const data = isJson ? await res.json() : null;
+  let res: Response;
+  let data: { error?: unknown } | null = null;
+  try {
+    res = await fetch(`${API_URL}${path}`, {
+      ...init,
+      signal: init.signal ?? controller?.signal,
+      headers,
+      credentials: 'include',
+      cache: 'no-store'
+    });
+    const isJson = res.headers.get('content-type')?.includes('application/json');
+    data = isJson ? await res.json() : null;
+  } catch (err) {
+    if (controller?.signal.aborted) {
+      throw new ApiError(408, 'Request timed out. Please try again.');
+    }
+    throw err;
+  } finally {
+    if (timeoutId !== null) globalThis.clearTimeout(timeoutId);
+  }
 
   if (!res.ok) {
     const retryHeader = res.headers.get('Retry-After');

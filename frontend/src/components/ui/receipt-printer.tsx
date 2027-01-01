@@ -542,14 +542,14 @@ const ZIGZAG_TOP_SMALL =
 const ZIGZAG_BOTTOM =
   "conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / calc(var(--u) * 12) 100%";
 
-function Row({ l, r, strong }: { l: string; r: string; strong?: boolean }) {
+function Row({ l, r, strong, wrap }: { l: string; r: string; strong?: boolean; wrap?: boolean }) {
   return (
     <div
       className={cn("flex justify-between gap-3", strong && "font-bold")}
       style={{ fontSize: u(strong ? 14 : 11.5) }}
     >
-      <span className="truncate">{l}</span>
-      <span className="shrink-0 tabular-nums">{r}</span>
+      <span className="shrink-0">{l}</span>
+      <span className={wrap ? "min-w-0 break-all text-right" : "shrink-0 tabular-nums"}>{r}</span>
     </div>
   );
 }
@@ -680,7 +680,7 @@ function Paper({
         <Row l={orderId ? `Order ${orderId}` : `Order #${String(receipt.order).padStart(4, "0")}`} r="" />
         {paymentId ? <Row l={`Pay ID ${paymentId}`} r="" /> : null}
         {paymentMethod ? <Row l="Method" r={paymentMethod} /> : null}
-        {customerEmail ? <Row l="Email" r={customerEmail} /> : null}
+        {customerEmail ? <Row l="Email" r={customerEmail} wrap /> : null}
         <Row l={receipt.date} r="" />
         <Rule />
         {items.map((it) => (

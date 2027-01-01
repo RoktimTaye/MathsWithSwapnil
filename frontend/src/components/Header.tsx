@@ -1,5 +1,6 @@
 'use client';
 
+import { BookOpen, Compass, HelpCircle, Home, User } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -22,6 +23,15 @@ function ArrowUpRight() {
       <path d="M4.5 11.5L11.5 4.5M11.5 4.5H5.5M11.5 4.5V10.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
+}
+
+function NavIcon({ href }: { href: string }) {
+  const cls = 'h-3.5 w-3.5 shrink-0';
+  if (href === '/') return <Home className={cls} aria-hidden="true" />;
+  if (href.startsWith('/courses')) return <BookOpen className={cls} aria-hidden="true" />;
+  if (href.startsWith('/approach')) return <Compass className={cls} aria-hidden="true" />;
+  if (href.startsWith('/about')) return <User className={cls} aria-hidden="true" />;
+  return <HelpCircle className={cls} aria-hidden="true" />;
 }
 
 export function Header() {
@@ -78,14 +88,25 @@ export function Header() {
           </Link>
 
           <nav className="desktop-nav-pill" aria-label="Primary navigation">
-            <Link href="/" className={`nav-link${pathname === '/' ? ' is-active' : ''}`} aria-current={pathname === '/' ? 'page' : undefined}>
-              Home
+            <Link
+              href="/"
+              className={`nav-link${pathname === '/' ? ' is-active' : ''}`}
+              aria-current={pathname === '/' ? 'page' : undefined}
+            >
+              <NavIcon href="/" />
+              <span>Home</span>
             </Link>
             {navigation.slice(0, 4).map(({ label, href }) => {
               const active = pathname === href || pathname.startsWith(`${href}/`);
               return (
-                <Link key={href} href={href} className={`nav-link${active ? ' is-active' : ''}`} aria-current={active ? 'page' : undefined}>
-                  {label}
+                <Link
+                  key={href}
+                  href={href}
+                  className={`nav-link${active ? ' is-active' : ''}`}
+                  aria-current={active ? 'page' : undefined}
+                >
+                  <NavIcon href={href} />
+                  <span>{label}</span>
                 </Link>
               );
             })}

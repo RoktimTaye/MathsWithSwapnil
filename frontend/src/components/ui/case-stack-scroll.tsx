@@ -199,11 +199,12 @@ export default function CaseStackScroll({
     const st = state.current;
     let snap = 0;
     let suppressTimer = 0;
-    let drag: { id: number; y: number; t: number; moved: boolean } | null = null;
+    let drag: { id: number; x: number; t: number; moved: boolean } | null = null;
 
     const clampTarget = (val: number) => Math.min(Math.max(0, n - 1), Math.max(0, val));
 
     const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey) return;
       const d = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
       const pageH = root.clientHeight || window.innerHeight || 667;
       const px = e.deltaMode === 1 ? d * 32 : e.deltaMode === 2 ? d * pageH : d;
@@ -219,17 +220,21 @@ export default function CaseStackScroll({
 
     const onDown = (e: PointerEvent) => {
       if (e.pointerType === "mouse" && e.button !== 0) return;
-      drag = { id: e.pointerId, y: e.clientY, t: st.target, moved: false };
+      drag = { id: e.pointerId, x: e.clientX, t: st.target, moved: false };
     };
 
     const onMove = (e: PointerEvent) => {
       if (!drag || drag.id !== e.pointerId) return;
-      const d = drag.y - e.clientY;
+      if (e.pointerType === "mouse" && (e.buttons & 1) === 0) {
+        drag = null;
+        return;
+      }
+      const d = drag.x - e.clientX;
       if (!drag.moved && Math.abs(d) > 6) {
         drag.moved = true;
         root.setPointerCapture(e.pointerId);
       }
-      if (drag.moved) st.target = clampTarget(drag.t + d / (st.ch * 0.42));
+      if (drag.moved) st.target = clampTarget(drag.t + d / (st.cw * 0.42));
     };
 
     const suppressNextClick = (c: MouseEvent) => c.stopPropagation();
@@ -372,6 +377,7 @@ export default function CaseStackScroll({
             return (
               <Link
                 key={`${c.title}-${k}`}
+                draggable={false}
                 ref={(el) => {
                   cardRefs.current[k] = el;
                 }}

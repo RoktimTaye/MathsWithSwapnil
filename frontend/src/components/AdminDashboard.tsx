@@ -64,7 +64,12 @@ function parseStudentsCsv(rawText: string): Array<{ email: string; fullName?: st
     const first = firstIdx !== -1 ? cols[firstIdx]?.trim() || '' : '';
     const last = lastIdx !== -1 ? cols[lastIdx]?.trim() || '' : '';
     const fullName = `${first} ${last}`.trim() || undefined;
-    const courseId = courseIdx !== -1 ? (cols[courseIdx] ?? '').trim() : undefined;
+    const courseId =
+      courseIdx !== -1
+        ? (cols[courseIdx] ?? '').trim()
+        : !hasHeader && cols.length >= 2
+          ? (cols[1] ?? '').trim()
+          : undefined;
     rows.push({ email, fullName, courseId });
   }
   return rows;
@@ -86,6 +91,10 @@ export function AdminDashboard() {
   const [adminCourses, setAdminCourses] = useState<Subject[]>([...subjects]);
   const [selectedSlug, setSelectedSlug] = useState(subjects[0]?.slug ?? '');
   const [loadedThread, setLoadedThread] = useState<{ slug: string; list: CourseMessage[] } | null>(null);
+  const loadedThreadRef = useRef<{ slug: string; list: CourseMessage[] } | null>(null);
+  useEffect(() => {
+    loadedThreadRef.current = loadedThread;
+  }, [loadedThread]);
   const [countsBySlug, setCountsBySlug] = useState<Record<string, number>>({});
   const [draftsBySlug, setDraftsBySlug] = useState<Record<string, string>>({});
   const [replyError, setReplyError] = useState('');
@@ -97,6 +106,7 @@ export function AdminDashboard() {
   const [deletingNoteId, setDeletingNoteId] = useState<string | null>(null);
   const notesMutationVersionRef = useRef(0);
   const msgMutationVersionRef = useRef<Record<string, number>>({});
+  const countsMutationVersionRef = useRef(0);
   const sessionGenRef = useRef(0);
 
   // Student manual grant & CSV migration state
@@ -116,6 +126,7 @@ export function AdminDashboard() {
   const [enrolledStudents, setEnrolledStudents] = useState<AdminEnrollmentItem[]>([]);
   const [rosterSlug, setRosterSlug] = useState('');
   const [studentsLoading, setStudentsLoading] = useState(false);
+  const [rosterError, setRosterError] = useState('');
   const [studentsActionError, setStudentsActionError] = useState('');
   const [studentSearch, setStudentSearch] = useState('');
   const [editingEmail, setEditingEmail] = useState<string | null>(null);
@@ -181,25 +192,38 @@ export function AdminDashboard() {
           setSelectedSlug((prev) =>
             mapped.some((c) => c.slug === prev) ? prev : mapped[0].slug
           );
+          setGrantCourseSlug((prev) =>
+            mapped.some((c) => c.slug === prev) ? prev : mapped[0].slug
+          );
+        } else {
+          setSelectedSlug('');
+          setGrantCourseSlug('');
         }
       })
       .catch(() => {
         // Keep current courses if backend is temporarily unreachable
       });
-    const initialNotesVer = notesMutationVersionRef.current;
-    notesApi
-      .list()
-      .then((res) => {
-        if (cancelled || initialNotesVer !== notesMutationVersionRef.current) return;
-        const grouped: Record<string, CourseNoteItem[]> = {};
-        for (const n of res.notes ?? []) {
-          const key = n.courseSlug.toLowerCase();
-          if (!grouped[key]) grouped[key] = [];
-          grouped[key].push(n);
-        }
-        setNotesBySlug(grouped);
-      })
-      .catch(() => {});
+    const loadNotesSnapshot = (attempt = 0) => {
+      const initialNotesVer = notesMutationVersionRef.current;
+      notesApi
+        .list()
+        .then((res) => {
+          if (cancelled) return;
+          if (initialNotesVer !== notesMutationVersionRef.current) {
+            if (attempt < 2) loadNotesSnapshot(attempt + 1);
+            return;
+          }
+          const grouped: Record<string, CourseNoteItem[]> = {};
+          for (const n of res.notes ?? []) {
+            const key = n.courseSlug.toLowerCase();
+            if (!grouped[key]) grouped[key] = [];
+            grouped[key].push(n);
+          }
+          setNotesBySlug(grouped);
+        })
+        .catch(() => {});
+    };
+    loadNotesSnapshot();
     return () => {
       cancelled = true;
     };
@@ -221,12 +245,17 @@ export function AdminDashboard() {
 
     const slug = selectedCourse.slug;
     const startMutVer = msgMutationVersionRef.current[slug] ?? 0;
+    const startCountsVer = countsMutationVersionRef.current;
     Promise.allSettled([messagesApi.counts(), messagesApi.list(slug)])
       .then(([countsResult, threadResult]) => {
-        if (cancelled || (msgMutationVersionRef.current[slug] ?? 0) !== startMutVer) return;
-        if (countsResult.status === 'fulfilled') {
+        if (cancelled) return;
+        if (
+          countsResult.status === 'fulfilled' &&
+          countsMutationVersionRef.current === startCountsVer
+        ) {
           setCountsBySlug(countsResult.value.countsBySlug ?? {});
         }
+        if ((msgMutationVersionRef.current[slug] ?? 0) !== startMutVer) return;
         if (threadResult.status === 'fulfilled') {
           const mapped: CourseMessage[] = (threadResult.value.messages ?? []).map((m) => ({
             id: m.id,
@@ -351,30 +380,39 @@ export function AdminDashboard() {
     }
   }
 
-  const effectiveGrantSlug = grantCourseSlug || selectedCourse?.slug || adminCourses[0]?.slug || '';
+  const effectiveGrantSlug =
+    adminCourses.length === 0
+      ? ''
+      : adminCourses.some((c) => c.slug === grantCourseSlug)
+        ? grantCourseSlug
+        : adminCourses[0].slug;
   const activeGrantSlugRef = useRef(effectiveGrantSlug);
   const latestRosterReqRef = useRef(0);
   useEffect(() => {
     activeGrantSlugRef.current = effectiveGrantSlug;
     setEditingEmail(null);
     setEditingDate('');
+    setRosterError('');
     setStudentsActionError('');
   }, [effectiveGrantSlug]);
 
   const refreshStudents = useCallback(
     async (slug: string) => {
-      if (!unlocked || !slug) return;
+      if (!unlocked || !slug || activeGrantSlugRef.current !== slug) return;
       const reqId = ++latestRosterReqRef.current;
       setStudentsLoading(true);
+      setRosterError('');
       try {
         const res = await adminEnrollmentsApi.list(slug);
         if (reqId !== latestRosterReqRef.current || activeGrantSlugRef.current !== slug) return;
         setEnrolledStudents(res.enrollments ?? []);
         setRosterSlug(slug);
+        setRosterError('');
       } catch {
         if (reqId === latestRosterReqRef.current && activeGrantSlugRef.current === slug) {
           setEnrolledStudents([]);
           setRosterSlug('');
+          setRosterError('Unable to load enrolled students right now.');
         }
       } finally {
         if (reqId === latestRosterReqRef.current) {
@@ -595,17 +633,45 @@ export function AdminDashboard() {
       };
       msgMutationVersionRef.current[targetSlug] =
         (msgMutationVersionRef.current[targetSlug] ?? 0) + 1;
+      countsMutationVersionRef.current += 1;
       setReplyError('');
       setDraftsBySlug((prev) =>
         prev[targetSlug] === submittedText ? { ...prev, [targetSlug]: '' } : prev
       );
       setCountsBySlug((prev) => ({ ...prev, [targetSlug]: (prev[targetSlug] ?? 0) + 1 }));
       if (selectedSlugRef.current === targetSlug) {
-        setLoadedThread((prev) =>
-          prev && prev.slug === targetSlug
-            ? { slug: targetSlug, list: [...prev.list, nextItem] }
-            : { slug: targetSlug, list: [nextItem] }
-        );
+        if (loadedThreadRef.current && loadedThreadRef.current.slug === targetSlug) {
+          setLoadedThread((prev) =>
+            prev && prev.slug === targetSlug
+              ? { slug: targetSlug, list: [...prev.list, nextItem] }
+              : prev
+          );
+        } else {
+          const fetchVer = msgMutationVersionRef.current[targetSlug] ?? 0;
+          messagesApi
+            .list(targetSlug)
+            .then((listRes) => {
+              if (
+                selectedSlugRef.current !== targetSlug ||
+                (msgMutationVersionRef.current[targetSlug] ?? 0) !== fetchVer
+              ) {
+                return;
+              }
+              const mapped: CourseMessage[] = (listRes.messages ?? []).map((m) => ({
+                id: m.id,
+                sender: m.sender,
+                senderName: m.senderName,
+                lessonTitle: m.lessonTitle,
+                text: m.text,
+                sentAt: new Date(m.sentAt).toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit'
+                })
+              }));
+              setLoadedThread({ slug: targetSlug, list: mapped });
+            })
+            .catch(() => {});
+        }
       }
     } catch (err) {
       setReplyError(err instanceof ApiError ? err.message : 'Unable to send reply.');
@@ -624,6 +690,7 @@ export function AdminDashboard() {
       const res = await messagesApi.edit(targetSlug, id, nextText);
       msgMutationVersionRef.current[targetSlug] =
         (msgMutationVersionRef.current[targetSlug] ?? 0) + 1;
+      countsMutationVersionRef.current += 1;
       setReplyError('');
       if (selectedSlugRef.current === targetSlug) {
         setLoadedThread((prev) =>
@@ -655,6 +722,7 @@ export function AdminDashboard() {
       await messagesApi.remove(targetSlug, id);
       msgMutationVersionRef.current[targetSlug] =
         (msgMutationVersionRef.current[targetSlug] ?? 0) + 1;
+      countsMutationVersionRef.current += 1;
       setReplyError('');
       setCountsBySlug((prev) => ({
         ...prev,
@@ -999,7 +1067,12 @@ export function AdminDashboard() {
                           key={d}
                           type="button"
                           onClick={() => {
+                            if (d === analyticsDays) {
+                              setAnalyticsRetryKey((k) => k + 1);
+                              return;
+                            }
                             setAnalyticsDays(d);
+                            setAnalytics(null);
                             setSelectedChartDate(null);
                           }}
                           className={`cursor-pointer rounded-md px-2.5 py-1 font-medium transition-colors ${
@@ -1015,6 +1088,20 @@ export function AdminDashboard() {
                   </div>
                 </div>
 
+                {analyticsError ? (
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2">
+                    <p className="text-xs font-medium text-red-500">
+                      Unable to load analytics right now.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setAnalyticsRetryKey((k) => k + 1)}
+                      className="button button-outline !min-h-0 !px-3 !py-1 text-xs"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                ) : null}
                 {points.length > 0 ? (
                   <div className="mt-4">
                     <svg
@@ -1410,7 +1497,7 @@ export function AdminDashboard() {
                 ) : null}
                 <button
                   type="button"
-                  disabled={importingCsv || !csvText.trim()}
+                  disabled={importingCsv || !csvText.trim() || !effectiveGrantSlug}
                   onClick={() => void handleCsvImport()}
                   className="button button-red disabled:opacity-50"
                 >
@@ -1444,6 +1531,20 @@ export function AdminDashboard() {
                   </button>
                 </div>
               </div>
+              {rosterError ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2">
+                  <p className="text-xs font-medium text-red-500" role="alert">
+                    {rosterError}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void refreshStudents(effectiveGrantSlug)}
+                    className="button button-outline !min-h-0 !px-3 !py-1 text-xs"
+                  >
+                    Refresh
+                  </button>
+                </div>
+              ) : null}
               {studentsActionError ? (
                 <p className="text-xs font-medium text-red-500" role="alert">
                   {studentsActionError}
@@ -1451,7 +1552,7 @@ export function AdminDashboard() {
               ) : null}
               {studentsLoading ? (
                 <p className="text-xs text-[var(--color-muted)]">Loading students...</p>
-              ) : enrolledStudents.length === 0 ? (
+              ) : rosterError ? null : enrolledStudents.length === 0 ? (
                 <p className="text-xs text-[var(--color-muted)]">No enrolled students found for this course yet.</p>
               ) : (
                 <div className="overflow-x-auto">
@@ -1616,6 +1717,7 @@ export function AdminDashboard() {
 
             {selectedCourse ? (
               <CourseChatPanel
+                key={selectedCourse.slug}
                 title={`${selectedCourse.name} — Student Messages`}
                 subtitle="Replies sync to Student Course Messenger"
                 messages={visibleMessages}
