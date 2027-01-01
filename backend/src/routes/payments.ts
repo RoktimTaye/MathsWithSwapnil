@@ -1,12 +1,13 @@
 import crypto from 'node:crypto';
 import type http from 'node:http';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb } from '../db/index.js';
 import { enrollments, orders, payments, webhookEvents } from '../db/schema.js';
 import { getRazorpayConfig } from '../env.js';
 import { requireAuth } from '../lib/auth.js';
-import { HttpError, readJsonBody, readRawBody, sendJson } from '../lib/http.js';
+import { getClientIp, HttpError, readJsonBody, readRawBody, sendJson } from '../lib/http.js';
+import { checkRateLimit } from '../lib/rate-limit.js';
 import {
   captureRazorpayPayment,
   createRazorpayOrder,
@@ -82,13 +83,11 @@ async function captureAndExtendEnrollment(params: {
   const db = getDb(false);
   const now = new Date();
 
-  const existingOrder = await db
-    .select({ status: orders.status })
-    .from(orders)
-    .where(eq(orders.id, params.orderId))
-    .limit(1);
-
-  const alreadyPaid = existingOrder[0]?.status === 'paid';
+  const claimed = await db
+    .update(orders)
+    .set({ status: 'paid' })
+    .where(and(eq(orders.id, params.orderId), ne(orders.status, 'paid')))
+    .returning({ id: orders.id });
 
   await db
     .insert(payments)
@@ -108,11 +107,9 @@ async function captureAndExtendEnrollment(params: {
     .where(and(eq(enrollments.userId, params.userId), eq(enrollments.courseId, params.courseId)))
     .limit(1);
 
-  if (alreadyPaid && existingEnrollment[0]?.currentPeriodEnd) {
+  if (claimed.length === 0 && existingEnrollment[0]?.currentPeriodEnd) {
     return existingEnrollment[0].currentPeriodEnd;
   }
-
-  await db.update(orders).set({ status: 'paid' }).where(eq(orders.id, params.orderId));
 
   const wpCourse = await getWpCourseById(params.courseId);
   const validityDays = wpCourse?.validityDays ?? DEFAULT_VALIDITY_DAYS;
@@ -152,6 +149,12 @@ export async function handlePaymentsRoute(
 ): Promise<boolean> {
   if (method === 'POST' && pathname === '/api/payments/create-order') {
     const user = await requireAuth(req);
+    const limit = checkRateLimit(`pay:order:${user.id}:${getClientIp(req)}`, 10, 15 * 60 * 1000);
+    if (!limit.allowed) {
+      throw new HttpError(429, 'Too many requests', {
+        'Retry-After': String(limit.retryAfterSec),
+      });
+    }
     const body = await readJsonBody(req);
     const parsed = createOrderSchema.safeParse(body);
     if (!parsed.success) {
@@ -218,6 +221,12 @@ export async function handlePaymentsRoute(
 
   if (method === 'POST' && pathname === '/api/payments/verify') {
     const user = await requireAuth(req);
+    const limit = checkRateLimit(`pay:verify:${user.id}:${getClientIp(req)}`, 20, 15 * 60 * 1000);
+    if (!limit.allowed) {
+      throw new HttpError(429, 'Too many requests', {
+        'Retry-After': String(limit.retryAfterSec),
+      });
+    }
     const body = await readJsonBody(req);
     const parsed = verifyPaymentSchema.safeParse(body);
     if (!parsed.success) {
@@ -287,6 +296,14 @@ export async function handlePaymentsRoute(
         } catch {
           throw new HttpError(402, 'Payment capture failed. Please retry verification.');
         }
+      }
+
+      if (
+        rzpPayment.order_id !== razorpay_order_id ||
+        rzpPayment.amount !== order.amountPaise ||
+        rzpPayment.currency !== order.currency
+      ) {
+        throw new HttpError(400, 'Payment details do not match order');
       }
 
       if (rzpPayment.status !== 'captured') {

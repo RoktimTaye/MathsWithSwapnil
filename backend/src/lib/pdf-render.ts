@@ -65,7 +65,10 @@ export async function renderWatermarkedPdfPage(params: {
     }
 
     const page = await pdfDoc.getPage(params.pageNumber);
-    const viewport = page.getViewport({ scale: 1.5 });
+    const baseViewport = page.getViewport({ scale: 1.5 });
+    const maxDim = Math.max(baseViewport.width, baseViewport.height);
+    const scale = maxDim > 2400 ? (1.5 * 2400) / maxDim : 1.5;
+    const viewport = scale === 1.5 ? baseViewport : page.getViewport({ scale });
     const factory = new NodeCanvasFactory();
     const { canvas, context } = factory.create(viewport.width, viewport.height);
 

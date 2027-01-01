@@ -155,7 +155,16 @@ type RawQuizDetailResponse = {
 };
 
 const CACHE_TTL_MS = 60_000;
+const MAX_CACHE_ENTRIES = 500;
 const DEFAULT_VALIDITY_DAYS = 30;
+
+function setBoundedCache<T>(cache: Map<string, T>, key: string, value: T): void {
+  if (cache.size >= MAX_CACHE_ENTRIES && !cache.has(key)) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(key, value);
+}
 
 let coursesCache: { expiresAt: number; data: WpCourseSummary[] } | null = null;
 const detailCache = new Map<
@@ -184,7 +193,7 @@ function getAuthHeaders(): { baseUrl: string; headers: Record<string, string> } 
 
 async function wpFetch<T>(path: string): Promise<T> {
   const { baseUrl, headers } = getAuthHeaders();
-  const res = await fetch(`${baseUrl}${path}`, { headers });
+  const res = await fetch(`${baseUrl}${path}`, { headers, signal: AbortSignal.timeout(10_000) });
   if (!res.ok) {
     throw new Error(`WordPress REST API error (${res.status}) on ${path}`);
   }
@@ -377,7 +386,7 @@ export async function getWpCourseBySlug(slug: string): Promise<{
       postType: m.post_type === 'stm-quizzes' ? 'stm-quizzes' : 'stm-lessons',
     }));
 
-  detailCache.set(slug, {
+  setBoundedCache(detailCache, slug, {
     expiresAt: Date.now() + CACHE_TTL_MS,
     course,
     modules,
@@ -427,7 +436,7 @@ export async function getWpLessonDetail(
         title: q.title,
         quizQuestions,
       };
-      lessonCache.set(cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, lesson: detail });
+      setBoundedCache(lessonCache, cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, lesson: detail });
       return detail;
     }
 
@@ -476,7 +485,7 @@ export async function getWpLessonDetail(
       files,
     };
 
-    lessonCache.set(cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, lesson: detail });
+    setBoundedCache(lessonCache, cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, lesson: detail });
     return detail;
   } catch {
     return null;

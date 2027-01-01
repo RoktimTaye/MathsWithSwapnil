@@ -210,9 +210,10 @@ async function resolveStudentThread(params: {
     reason: `Doubt thread for ${params.studentEmail} in ${params.courseSlug}`,
   });
 
-  await thread.send(
-    `**New Student Thread**\n• **Student:** ${params.studentName} (\`${params.studentEmail}\`)\n• **Course:** ${params.courseTitle}\n*Reply directly in this thread — your reply will appear in the student's Course Player.*`
-  );
+  await thread.send({
+    content: `**New Student Thread**\n• **Student:** ${params.studentName} (\`${params.studentEmail}\`)\n• **Course:** ${params.courseTitle}\n*Reply directly in this thread — your reply will appear in the student's Course Player.*`,
+    allowedMentions: { parse: [] },
+  });
 
   await db
     .insert(discordThreads)
@@ -275,7 +276,10 @@ export async function forwardStudentMessageToDiscord(params: {
     if (!thread) return;
 
     const body = params.content.slice(0, 2000);
-    await thread.send(body);
+    await thread.send({
+      content: body,
+      allowedMentions: { parse: [] },
+    });
   } finally {
     if (threadLocks.get(lockKey) === threadPromise) {
       threadLocks.delete(lockKey);

@@ -167,15 +167,8 @@ export async function handleAuthRoute(
       .limit(1);
 
     const record = rows[0];
-    if (!record) {
-      sendJson(res, 404, {
-        error: 'No account found with this email. Please create an account first.',
-      });
-      return true;
-    }
-
-    if (!(await verifyPassword(parsed.data.password, record.passwordHash))) {
-      sendJson(res, 401, { error: 'Invalid password. Please try again.' });
+    if (!record || !(await verifyPassword(parsed.data.password, record.passwordHash))) {
+      sendJson(res, 401, { error: 'Invalid email or password.' });
       return true;
     }
 
@@ -230,8 +223,8 @@ export async function handleAuthRoute(
 
     const user = rows[0];
     if (!user) {
-      sendJson(res, 404, {
-        error: 'No account found with this email. Please create an account first.',
+      sendJson(res, 200, {
+        message: 'If an account exists with this email, a 6-digit reset OTP has been sent.',
       });
       return true;
     }
@@ -261,7 +254,7 @@ export async function handleAuthRoute(
     });
 
     sendJson(res, 200, {
-      message: 'A 6-digit reset OTP has been sent to your email.',
+      message: 'If an account exists with this email, a 6-digit reset OTP has been sent.',
     });
     return true;
   }
@@ -276,6 +269,13 @@ export async function handleAuthRoute(
     if (!parsed.success) {
       sendJson(res, 400, { error: 'Incorrect code, please try again' });
       return true;
+    }
+
+    const emailLimit = checkRateLimit(`auth:verify-otp:email:${parsed.data.email}`, 5, 15 * 60 * 1000);
+    if (!emailLimit.allowed) {
+      throw new HttpError(429, 'Too many attempts. Please request a new code.', {
+        'Retry-After': String(emailLimit.retryAfterSec),
+      });
     }
 
     const db = getDb(false);
@@ -316,12 +316,9 @@ export async function handleAuthRoute(
         ? hashToken(`${parsed.data.email}:${parsed.data.otp}`)
         : hashToken(parsed.data.token);
 
-    const tokenRows = await db
-      .select({
-        id: passwordResetTokens.id,
-        userId: passwordResetTokens.userId,
-      })
-      .from(passwordResetTokens)
+    const claimedRows = await db
+      .update(passwordResetTokens)
+      .set({ usedAt: now })
       .where(
         and(
           eq(passwordResetTokens.tokenHash, lookupHash),
@@ -329,9 +326,12 @@ export async function handleAuthRoute(
           gt(passwordResetTokens.expiresAt, now)
         )
       )
-      .limit(1);
+      .returning({
+        id: passwordResetTokens.id,
+        userId: passwordResetTokens.userId,
+      });
 
-    const resetRow = tokenRows[0];
+    const resetRow = claimedRows[0];
     if (!resetRow) {
       sendJson(res, 400, { error: 'Invalid or expired OTP code' });
       return true;
@@ -342,11 +342,6 @@ export async function handleAuthRoute(
       .update(profiles)
       .set({ passwordHash })
       .where(eq(profiles.id, resetRow.userId));
-
-    await db
-      .update(passwordResetTokens)
-      .set({ usedAt: now })
-      .where(eq(passwordResetTokens.id, resetRow.id));
 
     await db.delete(sessions).where(eq(sessions.userId, resetRow.userId));
 
@@ -420,6 +415,7 @@ export async function handleAuthRoute(
           redirect_uri: oauth.redirectUri,
           grant_type: 'authorization_code',
         }),
+        signal: AbortSignal.timeout(10_000),
       });
 
       if (!tokenRes.ok) {
@@ -438,6 +434,7 @@ export async function handleAuthRoute(
 
       const userInfoRes = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
         headers: { Authorization: `Bearer ${accessToken}` },
+        signal: AbortSignal.timeout(10_000),
       });
 
       if (!userInfoRes.ok) {

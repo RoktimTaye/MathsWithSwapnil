@@ -77,3 +77,10 @@ server.listen(PORT, () => {
   console.log(`Maths With Swapnil Backend listening on http://localhost:${PORT}`);
   void startDiscordBot();
 });
+
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(signal, () => {
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(1), 10_000).unref();
+  });
+}
