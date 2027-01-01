@@ -29,29 +29,43 @@ function decodeHtmlEntities(text: string): string {
     .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)));
 }
 
+const ALLOWED_YT_HOSTS = new Set([
+  'youtube.com',
+  'www.youtube.com',
+  'm.youtube.com',
+  'youtu.be',
+  'youtube-nocookie.com',
+  'www.youtube-nocookie.com'
+]);
+
+const YT_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
+
 function toEmbedUrl(provider: string | null | undefined, ref: string | null | undefined): string | null {
   if (!ref) return null;
   const trimmed = ref.trim();
-  if ((provider === 'youtube' || !provider) && /^[a-zA-Z0-9_-]{11}$/.test(trimmed)) {
+  if ((provider === 'youtube' || !provider) && YT_ID_RE.test(trimmed)) {
     return `https://www.youtube-nocookie.com/embed/${trimmed}`;
   }
-  if (provider === 'youtube' || /youtube\.com|youtu\.be/i.test(trimmed)) {
-    try {
-      const u = new URL(trimmed);
-      let videoId = u.searchParams.get('v');
-      if (!videoId && u.hostname.includes('youtu.be')) {
-        videoId = u.pathname.split('/').filter(Boolean)[0] ?? null;
-      }
-      if (!videoId && u.pathname.includes('/live/')) {
-        videoId = u.pathname.split('/live/')[1]?.split('/')[0] ?? null;
-      }
-      if (!videoId && u.pathname.includes('/embed/')) {
-        videoId = u.pathname.split('/embed/')[1]?.split('/')[0] ?? null;
-      }
-      if (videoId) return `https://www.youtube-nocookie.com/embed/${videoId}`;
-    } catch {
+  try {
+    const u = new URL(trimmed);
+    if (u.protocol !== 'https:' || !ALLOWED_YT_HOSTS.has(u.hostname.toLowerCase())) {
       return null;
     }
+    let videoId = u.searchParams.get('v');
+    if (!videoId && u.hostname.toLowerCase() === 'youtu.be') {
+      videoId = u.pathname.split('/').filter(Boolean)[0] ?? null;
+    }
+    if (!videoId && u.pathname.includes('/live/')) {
+      videoId = u.pathname.split('/live/')[1]?.split('/')[0] ?? null;
+    }
+    if (!videoId && u.pathname.includes('/embed/')) {
+      videoId = u.pathname.split('/embed/')[1]?.split('/')[0] ?? null;
+    }
+    if (videoId && YT_ID_RE.test(videoId)) {
+      return `https://www.youtube-nocookie.com/embed/${videoId}`;
+    }
+  } catch {
+    return null;
   }
   return null;
 }
@@ -729,6 +743,7 @@ export function CoursePlayer({
                           src={embedUrl}
                           title={activeLesson?.title || 'Lesson video'}
                           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                          sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
                           allowFullScreen
                           style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0 }}
                         />
@@ -798,19 +813,21 @@ export function CoursePlayer({
                   <>
                     {activeLessonDetail?.files && activeLessonDetail.files.length > 0 ? (
                       <ul className="mt-3 space-y-2">
-                        {activeLessonDetail.files.map((file) => (
-                          <li key={file.id}>
-                            <a
-                              href={file.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-2 text-sm font-medium text-[var(--color-accent)] underline underline-offset-4"
-                            >
-                              <FileText size={15} aria-hidden="true" />
-                              <span>{file.title}</span>
-                            </a>
-                          </li>
-                        ))}
+                        {activeLessonDetail.files
+                          .filter((file) => isSafeUrl(file.url, false))
+                          .map((file) => (
+                            <li key={file.id}>
+                              <a
+                                href={file.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-2 text-sm font-medium text-[var(--color-accent)] underline underline-offset-4"
+                              >
+                                <FileText size={15} aria-hidden="true" />
+                                <span>{file.title}</span>
+                              </a>
+                            </li>
+                          ))}
                       </ul>
                     ) : null}
                     {activeLessonDetail?.contentHtml ? (

@@ -92,8 +92,14 @@ export function NotePageViewer({ noteId }: { noteId: string }) {
       .then(async (res) => {
         if (!res.ok) {
           if (res.status === 401 || res.status === 403) {
+            setPageBlobUrl('');
             setAccessDeniedStatus(res.status);
             return;
+          }
+          if (res.status === 429) {
+            const retryAfter = res.headers.get('Retry-After');
+            const waitText = retryAfter && /^\d+$/.test(retryAfter.trim()) ? ` ${retryAfter.trim()}s` : ' a moment';
+            throw new Error(`Too many page requests. Please wait${waitText} and retry.`);
           }
           const data = await res.json().catch(() => null);
           const msg =
@@ -151,7 +157,7 @@ export function NotePageViewer({ noteId }: { noteId: string }) {
             : 'Your account does not have permission to view this note.'}
         </p>
         <div className="mt-6 flex flex-wrap justify-center gap-3">
-          <Link href={accessDeniedStatus === 401 ? `/login?returnTo=/notes/${noteId}` : '/notes'} className="button button-red">
+          <Link href={accessDeniedStatus === 401 ? `/login?returnTo=${encodeURIComponent(`/notes/${noteId}`)}` : '/notes'} className="button button-red">
             {accessDeniedStatus === 401 ? 'Sign in' : 'Back to Notes'}
           </Link>
         </div>

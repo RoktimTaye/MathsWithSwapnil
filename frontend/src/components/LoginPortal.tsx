@@ -23,6 +23,7 @@ const GOOGLE_ERROR_MESSAGES: Record<string, string> = {
 
 function getSafeReturnTo(raw?: string): string | null {
   if (!raw || typeof window === 'undefined') return null;
+  if (!raw.startsWith('/') || raw.startsWith('//') || raw.includes('\\')) return null;
   try {
     const parsed = new URL(raw, window.location.origin);
     if (parsed.origin !== window.location.origin) return null;

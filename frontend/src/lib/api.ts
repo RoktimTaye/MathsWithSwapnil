@@ -89,7 +89,8 @@ export type SubscriptionRecord = {
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
-    message: string
+    message: string,
+    public readonly retryAfterSeconds?: number
   ) {
     super(message);
     this.name = 'ApiError';
@@ -113,10 +114,15 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   const data = isJson ? await res.json() : null;
 
   if (!res.ok) {
+    const retryHeader = res.headers.get('Retry-After');
+    const retryAfterSeconds =
+      retryHeader && /^\d+$/.test(retryHeader.trim()) ? Number(retryHeader.trim()) : undefined;
     const message =
       (data && typeof data.error === 'string' && data.error) ||
-      `Request failed (${res.status})`;
-    throw new ApiError(res.status, message);
+      (res.status === 429 && retryAfterSeconds
+        ? `Too many requests. Please retry in ${retryAfterSeconds}s.`
+        : `Request failed (${res.status})`);
+    throw new ApiError(res.status, message, retryAfterSeconds);
   }
 
   return data as T;
