@@ -75,6 +75,75 @@ export type RazorpayOrderResponse = {
   keyId: string;
 };
 
+export type AdminEnrollmentItem = {
+  id: string;
+  email: string;
+  fullName: string;
+  courseId: string;
+  status: string;
+  active: boolean;
+  daysRemaining: number;
+  currentPeriodEnd: string | null;
+  createdAt: string;
+};
+
+export type AdminAnalyticsResponse = {
+  days: number;
+  activeEnrollments: number;
+  totalEnrollments: number;
+  windowRevenueInr: number;
+  paidOrdersCount: number;
+  series: Array<{ date: string; enrollments: number; revenueInr: number }>;
+  recentEnrollments: Array<{
+    id: string;
+    email: string;
+    fullName: string;
+    courseId: string;
+    status: string;
+    active: boolean;
+    date: string;
+    currentPeriodEnd: string | null;
+  }>;
+};
+
+export const adminEnrollmentsApi = {
+  analytics: (days = 30) =>
+    apiFetch<AdminAnalyticsResponse>(`/api/admin/analytics?days=${days}`),
+  list: (courseSlug: string) =>
+    apiFetch<{ enrollments: AdminEnrollmentItem[] }>(
+      `/api/admin/enrollments?courseSlug=${encodeURIComponent(courseSlug)}`
+    ),
+  grant: (payload: {
+    email: string;
+    fullName?: string;
+    courseSlug: string;
+    days?: number;
+    expiresAt?: string;
+  }) =>
+    apiFetch<{ ok: boolean }>('/api/admin/enrollments/grant', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  revoke: (payload: { email: string; courseSlug: string }) =>
+    apiFetch<{ ok: boolean }>('/api/admin/enrollments/revoke', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  importRows: (payload: {
+    defaultCourseSlug: string;
+    days?: number;
+    expiresAt?: string;
+    rows: Array<{ email: string; fullName?: string; courseId?: string }>;
+  }) =>
+    apiFetch<{ ok: boolean; imported: number; skipped: number; currentPeriodEnd: string }>(
+      '/api/admin/enrollments/import',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      }
+    )
+};
+
 export type SubscriptionRecord = {
   courseId: string;
   courseSlug: string;

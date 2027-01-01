@@ -3,18 +3,72 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowLeft, ArrowUpRight, BookOpen, Eye, EyeOff, LayoutDashboard, Lock, LogOut, Mail, MessageSquare, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, BookOpen, Eye, EyeOff, LayoutDashboard, Lock, LogOut, Mail, MessageSquare, Trash2, Upload, Users } from 'lucide-react';
 import { AnimatedThemeToggler } from '@/components/ui/animated-theme-toggler';
 import { CourseChatPanel } from '@/components/ui/CourseChatPanel';
 import { LoaderThree } from '@/components/ui/loader';
 import { LoadingButton } from '@/components/ui/loading-button';
 import { Sidebar, SidebarBody, SidebarButton, SidebarLink } from '@/components/ui/sidebar';
 import { subjects, type Subject } from '@/content/site';
-import { ApiError, authApi, coursesApi, messagesApi, notesApi, type AuthUser, type BackendCourse, type CourseNoteItem } from '@/lib/api';
+import { adminEnrollmentsApi, ApiError, authApi, coursesApi, messagesApi, notesApi, type AdminAnalyticsResponse, type AdminEnrollmentItem, type AuthUser, type BackendCourse, type CourseNoteItem } from '@/lib/api';
 import { mapBackendCourseToSubject } from '@/lib/courses';
 import { type CourseMessage } from '@/lib/course-messenger';
 
-type AdminTab = 'overview' | 'courses' | 'messages';
+type AdminTab = 'overview' | 'courses' | 'students' | 'messages';
+
+function parseCsvLine(line: string): string[] {
+  const result: string[] = [];
+  let current = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === ',' && !inQuotes) {
+      result.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  result.push(current.trim());
+  return result;
+}
+
+function parseStudentsCsv(rawText: string): Array<{ email: string; fullName?: string; courseId?: string }> {
+  const lines = rawText
+    .replace(/^\uFEFF/, '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length === 0) return [];
+
+  const header = parseCsvLine(lines[0]).map((h) => h.toLowerCase());
+  const emailIdx = header.indexOf('email');
+  const hasHeader = emailIdx !== -1;
+  const firstIdx = header.indexOf('first_name');
+  const lastIdx = header.indexOf('last_name');
+  const courseIdx = header.indexOf('course_ids');
+
+  const start = hasHeader ? 1 : 0;
+  const rows: Array<{ email: string; fullName?: string; courseId?: string }> = [];
+  for (let i = start; i < lines.length; i++) {
+    const cols = parseCsvLine(lines[i]);
+    const email = (hasHeader ? cols[emailIdx] : cols[0])?.trim() || '';
+    if (!email) continue;
+    const first = firstIdx !== -1 ? cols[firstIdx]?.trim() || '' : '';
+    const last = lastIdx !== -1 ? cols[lastIdx]?.trim() || '' : '';
+    const fullName = `${first} ${last}`.trim() || undefined;
+    const courseId = courseIdx !== -1 ? (cols[courseIdx] ?? '').trim() : undefined;
+    rows.push({ email, fullName, courseId });
+  }
+  return rows;
+}
 
 export function AdminDashboard() {
   const [adminUser, setAdminUser] = useState<AuthUser | null>(null);
@@ -41,6 +95,34 @@ export function AdminDashboard() {
   const [noteTitleBySlug, setNoteTitleBySlug] = useState<Record<string, string>>({});
   const [notesBySlug, setNotesBySlug] = useState<Record<string, CourseNoteItem[]>>({});
   const [deletingNoteId, setDeletingNoteId] = useState<string | null>(null);
+
+  // Student manual grant & CSV migration state
+  const [grantEmail, setGrantEmail] = useState('');
+  const [grantName, setGrantName] = useState('');
+  const [grantCourseSlug, setGrantCourseSlug] = useState(subjects[0]?.slug ?? '');
+  const [grantDays, setGrantDays] = useState('30');
+  const [grantExpiresAt, setGrantExpiresAt] = useState('');
+  const [grantStatus, setGrantStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [granting, setGranting] = useState(false);
+
+  const [csvText, setCsvText] = useState('');
+  const [csvDays, setCsvDays] = useState('30');
+  const [csvStatus, setCsvStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [importingCsv, setImportingCsv] = useState(false);
+
+  const [enrolledStudents, setEnrolledStudents] = useState<AdminEnrollmentItem[]>([]);
+  const [studentsLoading, setStudentsLoading] = useState(false);
+  const [studentSearch, setStudentSearch] = useState('');
+  const [editingEmail, setEditingEmail] = useState<string | null>(null);
+  const [editingDate, setEditingDate] = useState('');
+  const [updatingEmail, setUpdatingEmail] = useState<string | null>(null);
+  const [revokingEmail, setRevokingEmail] = useState<string | null>(null);
+
+  // Overview analytics state
+  const [analytics, setAnalytics] = useState<AdminAnalyticsResponse | null>(null);
+  const [analyticsDays, setAnalyticsDays] = useState<7 | 14 | 30>(30);
+  const [chartMetric, setChartMetric] = useState<'enrollments' | 'revenue'>('enrollments');
+  const [selectedChartDate, setSelectedChartDate] = useState<string | null>(null);
 
   const selectedCourse = adminCourses.find((s) => s.slug === selectedSlug) ?? adminCourses[0];
   const selectedSlugRef = useRef<string | undefined>(selectedCourse?.slug);
@@ -249,6 +331,151 @@ export function AdminDashboard() {
       }));
     } finally {
       setDeletingNoteId(null);
+    }
+  }
+
+  const effectiveGrantSlug = grantCourseSlug || selectedCourse?.slug || adminCourses[0]?.slug || '';
+
+  async function refreshStudents(slug: string) {
+    if (!unlocked || !slug) return;
+    setStudentsLoading(true);
+    try {
+      const res = await adminEnrollmentsApi.list(slug);
+      setEnrolledStudents(res.enrollments ?? []);
+    } catch {
+      setEnrolledStudents([]);
+    } finally {
+      setStudentsLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (tab !== 'students' || !unlocked || !effectiveGrantSlug) return;
+    void refreshStudents(effectiveGrantSlug);
+  }, [tab, unlocked, effectiveGrantSlug]);
+
+  useEffect(() => {
+    if (tab !== 'overview' || !unlocked) return;
+    let cancelled = false;
+    adminEnrollmentsApi
+      .analytics(analyticsDays)
+      .then((res) => {
+        if (!cancelled) setAnalytics(res);
+      })
+      .catch(() => {
+        if (!cancelled) setAnalytics(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [tab, unlocked, analyticsDays]);
+
+  async function handleGrantSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!effectiveGrantSlug || granting) return;
+    setGranting(true);
+    setGrantStatus(null);
+    try {
+      await adminEnrollmentsApi.grant({
+        email: grantEmail.trim(),
+        fullName: grantName.trim() || undefined,
+        courseSlug: effectiveGrantSlug,
+        days: grantExpiresAt ? undefined : Number(grantDays) || 30,
+        expiresAt: grantExpiresAt ? new Date(`${grantExpiresAt}T23:59:59Z`).toISOString() : undefined,
+      });
+      setGrantStatus({ ok: true, text: `Access granted to ${grantEmail.trim()} for ${effectiveGrantSlug}.` });
+      setGrantEmail('');
+      setGrantName('');
+      setGrantExpiresAt('');
+      await refreshStudents(effectiveGrantSlug);
+    } catch (err) {
+      setGrantStatus({
+        ok: false,
+        text: err instanceof ApiError ? err.message : 'Unable to grant access right now.',
+      });
+    } finally {
+      setGranting(false);
+    }
+  }
+
+  async function handleCsvImport() {
+    if (!effectiveGrantSlug || importingCsv) return;
+    const rows = parseStudentsCsv(csvText);
+    if (rows.length === 0) {
+      setCsvStatus({ ok: false, text: 'Paste or upload a valid WordPress Students CSV first.' });
+      return;
+    }
+    setImportingCsv(true);
+    setCsvStatus(null);
+    try {
+      const res = await adminEnrollmentsApi.importRows({
+        defaultCourseSlug: effectiveGrantSlug,
+        days: Number(csvDays) || 30,
+        rows,
+      });
+      setCsvStatus({
+        ok: true,
+        text: `Imported ${res.imported} enrolled student(s)${res.skipped > 0 ? ` · skipped ${res.skipped} without course/invalid` : ''}.`,
+      });
+      setCsvText('');
+      await refreshStudents(effectiveGrantSlug);
+    } catch (err) {
+      setCsvStatus({
+        ok: false,
+        text: err instanceof ApiError ? err.message : 'CSV import failed.',
+      });
+    } finally {
+      setImportingCsv(false);
+    }
+  }
+
+  async function handleRevokeStudent(email: string) {
+    if (!effectiveGrantSlug || revokingEmail) return;
+    setRevokingEmail(email);
+    try {
+      await adminEnrollmentsApi.revoke({ email, courseSlug: effectiveGrantSlug });
+      await refreshStudents(effectiveGrantSlug);
+    } finally {
+      setRevokingEmail(null);
+    }
+  }
+
+  async function handleExtendStudent(st: AdminEnrollmentItem, addDays: number) {
+    if (!effectiveGrantSlug || updatingEmail) return;
+    setUpdatingEmail(st.email);
+    try {
+      const baseMs =
+        st.active && st.currentPeriodEnd
+          ? Math.max(Date.parse(st.currentPeriodEnd), Date.now())
+          : Date.now();
+      const nextEnd = new Date(baseMs + addDays * 24 * 60 * 60 * 1000);
+      await adminEnrollmentsApi.grant({
+        email: st.email,
+        fullName: st.fullName,
+        courseSlug: effectiveGrantSlug,
+        expiresAt: nextEnd.toISOString(),
+      });
+      await refreshStudents(effectiveGrantSlug);
+    } finally {
+      setUpdatingEmail(null);
+    }
+  }
+
+  async function handleSaveStudentDate(st: AdminEnrollmentItem) {
+    if (!effectiveGrantSlug || !editingDate || updatingEmail) return;
+    setUpdatingEmail(st.email);
+    try {
+      await adminEnrollmentsApi.grant({
+        email: st.email,
+        fullName: st.fullName,
+        courseSlug: effectiveGrantSlug,
+        expiresAt: new Date(`${editingDate}T23:59:59Z`).toISOString(),
+      });
+      setEditingEmail(null);
+      setEditingDate('');
+      await refreshStudents(effectiveGrantSlug);
+    } finally {
+      setUpdatingEmail(null);
     }
   }
 
@@ -525,6 +752,12 @@ export function AdminDashboard() {
                   onClick={() => setTab('courses')}
                 />
                 <SidebarButton
+                  label="Students"
+                  active={tab === 'students'}
+                  icon={<Users className="h-5 w-5" />}
+                  onClick={() => setTab('students')}
+                />
+                <SidebarButton
                   label="Messenger"
                   active={tab === 'messages'}
                   icon={<MessageSquare className="h-5 w-5" />}
@@ -586,65 +819,295 @@ export function AdminDashboard() {
           </div>
         </header>
 
-        {tab === 'overview' ? (
-          <>
-            <div className="adm-top-grid">
-              <div className="adm-card">
-                <span className="adm-card-label">Active Course</span>
-                <div className="adm-kpi-inline num">
-                  <strong>{primaryCourse ? `₹${primaryCourse.price}` : '—'}</strong>
-                  <span>{primaryCourse ? `/ ${primaryCourse.students ?? 0} enrolled` : 'No active courses'}</span>
+        {tab === 'overview' ? (() => {
+          const series = analytics?.series ?? [];
+          const values = series.map((pt) => (chartMetric === 'revenue' ? pt.revenueInr : pt.enrollments));
+          const maxVal = Math.max(1, ...values);
+          const svgW = 720;
+          const svgH = 200;
+          const padX = 20;
+          const padY = 18;
+          const innerW = svgW - padX * 2;
+          const innerH = svgH - padY * 2;
+          const points = series.map((pt, i) => {
+            const x = series.length > 1 ? padX + (i / (series.length - 1)) * innerW : padX + innerW / 2;
+            const val = chartMetric === 'revenue' ? pt.revenueInr : pt.enrollments;
+            const y = padY + innerH - (val / maxVal) * innerH;
+            return { ...pt, x, y, val };
+          });
+          const polylinePts = points.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+          const breakdownRows = (analytics?.recentEnrollments ?? []).filter((r) =>
+            selectedChartDate ? r.date === selectedChartDate : true
+          );
+
+          return (
+            <div className="space-y-6">
+              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <div className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface-card)] p-4">
+                  <span className="text-xs font-medium text-[var(--color-muted)]">Active students</span>
+                  <div className="mt-2 text-2xl font-semibold tabular-nums text-[var(--color-ink)]">
+                    {analytics ? analytics.activeEnrollments : '—'}
+                  </div>
+                  <p className="mt-1 text-xs text-[var(--color-muted)]">
+                    {analytics ? `of ${analytics.totalEnrollments} total enrollments` : 'Loading Neon records'}
+                  </p>
                 </div>
-                <p className="adm-empty-copy">{primaryCourse?.name ?? 'No courses published yet'}</p>
+
+                <div className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface-card)] p-4">
+                  <span className="text-xs font-medium text-[var(--color-muted)]">
+                    Sales ({analyticsDays}d)
+                  </span>
+                  <div className="mt-2 text-2xl font-semibold tabular-nums text-[var(--color-ink)]">
+                    {analytics ? `₹${analytics.windowRevenueInr.toLocaleString('en-IN')}` : '—'}
+                  </div>
+                  <p className="mt-1 text-xs text-[var(--color-muted)]">
+                    {analytics ? `${analytics.paidOrdersCount} paid online orders` : 'Razorpay verified'}
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface-card)] p-4">
+                  <span className="text-xs font-medium text-[var(--color-muted)]">Course price &amp; lectures</span>
+                  <div className="mt-2 text-2xl font-semibold tabular-nums text-[var(--color-ink)]">
+                    {primaryCourse ? `₹${primaryCourse.price}` : '—'}
+                  </div>
+                  <p className="mt-1 text-xs text-[var(--color-muted)]">
+                    {totalLectures} lectures · {primaryCourse?.name ?? 'No active courses'}
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface-card)] p-4">
+                  <span className="text-xs font-medium text-[var(--color-muted)]">Course messages</span>
+                  <div className="mt-2 text-2xl font-semibold tabular-nums text-[var(--color-ink)]">
+                    {totalMessages}
+                  </div>
+                  <p className="mt-1 text-xs text-[var(--color-muted)]">
+                    across {adminCourses.length} {adminCourses.length === 1 ? 'course' : 'courses'}
+                  </p>
+                </div>
               </div>
 
-              <div className="adm-card">
-                <span className="adm-card-label">Total Lectures</span>
-                <div className="adm-kpi-inline num">
-                  <strong>{totalLectures}</strong>
-                  <span>{primaryCourse?.name ?? 'Course curriculum'}</span>
+              <div className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface-card)] p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-rule)] pb-4">
+                  <div>
+                    <h2 className="text-base font-semibold text-[var(--color-ink)]">
+                      {chartMetric === 'revenue' ? 'Revenue over time' : 'Enrollments over time'}
+                    </h2>
+                    <p className="text-xs text-[var(--color-muted)]">
+                      Click any point on the chart to filter the breakdown table by date.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="inline-flex rounded-lg border border-[var(--color-rule-2)] bg-[var(--color-paper)] p-0.5 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setChartMetric('enrollments')}
+                        className={`cursor-pointer rounded-md px-2.5 py-1 font-medium transition-colors ${
+                          chartMetric === 'enrollments'
+                            ? 'bg-[var(--color-accent)] text-[var(--color-accent-ink)]'
+                            : 'text-[var(--color-muted)] hover:text-[var(--color-ink)]'
+                        }`}
+                      >
+                        Enrollments
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setChartMetric('revenue')}
+                        className={`cursor-pointer rounded-md px-2.5 py-1 font-medium transition-colors ${
+                          chartMetric === 'revenue'
+                            ? 'bg-[var(--color-accent)] text-[var(--color-accent-ink)]'
+                            : 'text-[var(--color-muted)] hover:text-[var(--color-ink)]'
+                        }`}
+                      >
+                        Revenue (₹)
+                      </button>
+                    </div>
+                    <div className="inline-flex rounded-lg border border-[var(--color-rule-2)] bg-[var(--color-paper)] p-0.5 text-xs tabular-nums">
+                      {([7, 14, 30] as const).map((d) => (
+                        <button
+                          key={d}
+                          type="button"
+                          onClick={() => {
+                            setAnalyticsDays(d);
+                            setSelectedChartDate(null);
+                          }}
+                          className={`cursor-pointer rounded-md px-2.5 py-1 font-medium transition-colors ${
+                            analyticsDays === d
+                              ? 'bg-[var(--color-ink)] text-[var(--color-paper)]'
+                              : 'text-[var(--color-muted)] hover:text-[var(--color-ink)]'
+                          }`}
+                        >
+                          {d}d
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
-                <p className="adm-empty-copy">Recorded &amp; Live curriculum ready</p>
+
+                {points.length > 0 ? (
+                  <div className="mt-4">
+                    <svg
+                      viewBox={`0 0 ${svgW} ${svgH}`}
+                      className="h-52 w-full overflow-visible"
+                      role="img"
+                      aria-label="Enrollments and sales line chart"
+                    >
+                      {[0, 0.5, 1].map((t) => {
+                        const y = padY + innerH * t;
+                        const labelVal = Math.round(maxVal * (1 - t));
+                        return (
+                          <g key={t}>
+                            <line
+                              x1={padX}
+                              y1={y}
+                              x2={svgW - padX}
+                              y2={y}
+                              stroke="var(--color-rule)"
+                              strokeWidth="1"
+                            />
+                            <text
+                              x={0}
+                              y={y + 3}
+                              fill="var(--color-muted)"
+                              fontSize="10"
+                              className="tabular-nums"
+                            >
+                              {chartMetric === 'revenue' ? `₹${labelVal}` : labelVal}
+                            </text>
+                          </g>
+                        );
+                      })}
+                      <polyline
+                        fill="none"
+                        stroke="var(--color-accent)"
+                        strokeWidth="2.25"
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
+                        points={polylinePts}
+                      />
+                      {points.map((pt) => {
+                        const isSelected = selectedChartDate === pt.date;
+                        return (
+                          <g key={pt.date}>
+                            <circle
+                              cx={pt.x}
+                              cy={pt.y}
+                              r={isSelected ? 5.5 : pt.val > 0 ? 3.5 : 2.5}
+                              fill={isSelected ? 'var(--color-ink)' : 'var(--color-accent)'}
+                              stroke="var(--color-surface-card)"
+                              strokeWidth="1.5"
+                              className="cursor-pointer"
+                              onClick={() =>
+                                setSelectedChartDate((prev) => (prev === pt.date ? null : pt.date))
+                              }
+                            >
+                              <title>
+                                {pt.date}: {pt.enrollments} enrollments · ₹{pt.revenueInr}
+                              </title>
+                            </circle>
+                          </g>
+                        );
+                      })}
+                    </svg>
+                    <div className="mt-2 flex items-center justify-between text-[11px] tabular-nums text-[var(--color-muted)]">
+                      <span>{points[0]?.date}</span>
+                      <span>{points[Math.floor(points.length / 2)]?.date}</span>
+                      <span>{points[points.length - 1]?.date}</span>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="py-10 text-center text-xs text-[var(--color-muted)]">
+                    Loading analytics chart...
+                  </p>
+                )}
               </div>
 
-              <div className="adm-card">
-                <span className="adm-card-label">Course Messages</span>
-                <div className="adm-kpi-inline num">
-                  <strong>{totalMessages}</strong>
-                  <span>across {adminCourses.length} {adminCourses.length === 1 ? 'course' : 'courses'}</span>
+              <div className="grid gap-6 lg:grid-cols-[1.6fr_1fr]">
+                <div className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface-card)] p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
+                    <div>
+                      <h2 className="text-base font-semibold text-[var(--color-ink)]">
+                        {selectedChartDate
+                          ? `Breakdown for ${selectedChartDate}`
+                          : 'Recent enrollment breakdown'}
+                      </h2>
+                      <p className="text-xs text-[var(--color-muted)]">
+                        {breakdownRows.length} {breakdownRows.length === 1 ? 'record' : 'records'}
+                      </p>
+                    </div>
+                    {selectedChartDate ? (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedChartDate(null)}
+                        className="cursor-pointer text-xs font-medium text-[var(--color-accent)] underline underline-offset-4"
+                      >
+                        Show all dates
+                      </button>
+                    ) : null}
+                  </div>
+                  {breakdownRows.length === 0 ? (
+                    <p className="py-6 text-xs text-[var(--color-muted)]">
+                      No enrollments recorded{selectedChartDate ? ` on ${selectedChartDate}` : ''}.
+                    </p>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full border-collapse text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-[var(--color-rule)] text-[var(--color-muted)]">
+                            <th className="py-2 pr-3 font-medium">Student</th>
+                            <th className="py-2 pr-3 font-medium">Email</th>
+                            <th className="py-2 pr-3 font-medium">Date</th>
+                            <th className="py-2 font-medium">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {breakdownRows.slice(0, 12).map((row) => (
+                            <tr key={row.id} className="border-b border-[var(--color-rule)]/60">
+                              <td className="py-2 pr-3 font-medium text-[var(--color-ink)]">{row.fullName}</td>
+                              <td className="py-2 pr-3 text-[var(--color-muted)]">{row.email}</td>
+                              <td className="py-2 pr-3 tabular-nums text-[var(--color-muted)]">{row.date}</td>
+                              <td className="py-2">
+                                <span className={row.active ? 'font-medium text-emerald-500' : 'text-red-500'}>
+                                  {row.active ? 'Active' : 'Expired'}
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
-                <p className="adm-empty-copy">Student doubts &amp; replies</p>
+
+                <div className="space-y-3">
+                  <div className="adm-alert-card">
+                    <div>
+                      <strong>Course Messenger</strong>
+                      <p>Read student doubts by course and reply directly.</p>
+                    </div>
+                    <button type="button" onClick={() => setTab('messages')} className="adm-alert-btn">
+                      <span>Open Messages</span>
+                      <ArrowUpRight size={15} />
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTab('students')}
+                    className="adm-item-card w-full text-left"
+                  >
+                    <span className="adm-tag is-dark">Students</span>
+                    <strong>Manage Access &amp; CSV</strong>
+                    <p>Grant 30-day access, edit expiry dates, or import WordPress CSV.</p>
+                  </button>
+                  <Link href={primaryCourse ? `/courses/${primaryCourse.slug}` : '/courses'} className="adm-item-card">
+                    <span className="adm-tag is-red">Public</span>
+                    <strong>{primaryCourse ? `${primaryCourse.name} Page` : 'All Courses Page'}</strong>
+                    <p>View public pricing, syllabus &amp; Razorpay checkout.</p>
+                  </Link>
+                </div>
               </div>
             </div>
-
-            <div className="adm-bottom-grid">
-              <div className="adm-alert-card">
-                <div>
-                  <strong>Course Messenger</strong>
-                  <p>Read student doubts by course and reply directly.</p>
-                </div>
-                <button type="button" onClick={() => setTab('messages')} className="adm-alert-btn">
-                  <span>Open Messages</span>
-                  <ArrowUpRight size={15} />
-                </button>
-              </div>
-
-              <div className="adm-col">
-                <h2>Quick Links</h2>
-                <Link href={primaryCourse ? `/courses/${primaryCourse.slug}` : '/courses'} className="adm-item-card">
-                  <span className="adm-tag is-dark">Public</span>
-                  <strong>{primaryCourse ? `${primaryCourse.name} Page` : 'All Courses Page'}</strong>
-                  <p>View public pricing, syllabus &amp; Razorpay checkout.</p>
-                </Link>
-                <Link href={primaryCourse ? `/learn/${primaryCourse.slug}` : '/courses'} className="adm-item-card">
-                  <span className="adm-tag is-red">Player</span>
-                  <strong>Course Player Preview</strong>
-                  <p>Check {totalLectures} lectures, notes, quiz &amp; student messenger.</p>
-                </Link>
-              </div>
-            </div>
-          </>
-        ) : null}
+          );
+        })() : null}
 
         {tab === 'courses' ? (
           <div className="adm-list-grid">
@@ -727,6 +1190,282 @@ export function AdminDashboard() {
                 </div>
               );
             })}
+          </div>
+        ) : null}
+
+        {tab === 'students' ? (
+          <div className="space-y-6">
+            <div className="grid gap-6 lg:grid-cols-2">
+              <form onSubmit={handleGrantSubmit} className="adm-card space-y-4">
+                <div>
+                  <span className="adm-card-label">Manual Payment / Offline Access</span>
+                  <h2 className="mt-1 text-lg font-semibold text-[var(--color-ink)]">Grant Student Access</h2>
+                  <p className="text-xs text-[var(--color-muted)]">
+                    Works even if the student hasn&apos;t signed in yet—once they log in with Google or OTP, access is ready.
+                  </p>
+                </div>
+                <div className="space-y-3">
+                  <input
+                    type="email"
+                    required
+                    value={grantEmail}
+                    onChange={(e) => setGrantEmail(e.target.value)}
+                    placeholder="Student email (e.g. student@gmail.com)"
+                    className="h-10 w-full rounded-lg border border-[var(--color-rule-2)] bg-[var(--color-paper)] px-3 text-sm text-[var(--color-ink)]"
+                  />
+                  <input
+                    type="text"
+                    value={grantName}
+                    onChange={(e) => setGrantName(e.target.value)}
+                    placeholder="Full name (optional)"
+                    className="h-10 w-full rounded-lg border border-[var(--color-rule-2)] bg-[var(--color-paper)] px-3 text-sm text-[var(--color-ink)]"
+                  />
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <select
+                      value={effectiveGrantSlug}
+                      onChange={(e) => setGrantCourseSlug(e.target.value)}
+                      className="h-10 w-full rounded-lg border border-[var(--color-rule-2)] bg-[var(--color-paper)] px-3 text-sm text-[var(--color-ink)]"
+                    >
+                      {adminCourses.map((c) => (
+                        <option key={c.slug} value={c.slug}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      min={1}
+                      max={3650}
+                      value={grantDays}
+                      onChange={(e) => setGrantDays(e.target.value)}
+                      disabled={Boolean(grantExpiresAt)}
+                      placeholder="Days (e.g. 30)"
+                      className="h-10 w-full rounded-lg border border-[var(--color-rule-2)] bg-[var(--color-paper)] px-3 text-sm text-[var(--color-ink)] disabled:opacity-50"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-[var(--color-muted)]">
+                      Or set exact expiry date (optional, overrides days)
+                    </label>
+                    <input
+                      type="date"
+                      value={grantExpiresAt}
+                      onChange={(e) => setGrantExpiresAt(e.target.value)}
+                      className="h-10 w-full rounded-lg border border-[var(--color-rule-2)] bg-[var(--color-paper)] px-3 text-sm text-[var(--color-ink)]"
+                    />
+                  </div>
+                </div>
+                {grantStatus ? (
+                  <p className={`text-xs font-medium ${grantStatus.ok ? 'text-emerald-500' : 'text-red-500'}`} role="status">
+                    {grantStatus.text}
+                  </p>
+                ) : null}
+                <button type="submit" disabled={granting} className="button button-red">
+                  {granting ? 'Granting...' : 'Grant Access'}
+                </button>
+              </form>
+
+              <div className="adm-card space-y-4">
+                <div>
+                  <span className="adm-card-label">Bulk Migration</span>
+                  <h2 className="mt-1 text-lg font-semibold text-[var(--color-ink)]">Import WordPress Students CSV</h2>
+                  <p className="text-xs text-[var(--color-muted)]">
+                    Upload the CSV exported from MasterStudy → Students. Rows with empty <code>course_ids</code> are skipped automatically.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="button button-outline cursor-pointer !min-h-0 !px-3 !py-2 text-xs">
+                    <Upload size={14} aria-hidden="true" />
+                    <span>Upload CSV File</span>
+                    <input
+                      type="file"
+                      accept=".csv,text/csv"
+                      className="sr-only"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        void file.text().then((txt) => setCsvText(txt));
+                      }}
+                    />
+                  </label>
+                  <div className="flex items-center gap-2 text-xs text-[var(--color-muted)]">
+                    <span>Duration (days):</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={3650}
+                      value={csvDays}
+                      onChange={(e) => setCsvDays(e.target.value)}
+                      className="h-9 w-20 rounded-lg border border-[var(--color-rule-2)] bg-[var(--color-paper)] px-2 text-sm text-[var(--color-ink)]"
+                    />
+                  </div>
+                </div>
+                <textarea
+                  rows={5}
+                  value={csvText}
+                  onChange={(e) => setCsvText(e.target.value)}
+                  placeholder="Paste CSV rows here (email,first_name,last_name,course_ids,course_titles)..."
+                  className="w-full rounded-lg border border-[var(--color-rule-2)] bg-[var(--color-paper)] p-2.5 font-mono text-xs text-[var(--color-ink)]"
+                />
+                {csvStatus ? (
+                  <p className={`text-xs font-medium ${csvStatus.ok ? 'text-emerald-500' : 'text-red-500'}`} role="status">
+                    {csvStatus.text}
+                  </p>
+                ) : null}
+                <button
+                  type="button"
+                  disabled={importingCsv || !csvText.trim()}
+                  onClick={() => void handleCsvImport()}
+                  className="button button-red disabled:opacity-50"
+                >
+                  {importingCsv ? 'Importing...' : 'Import Enrolled Students'}
+                </button>
+              </div>
+            </div>
+
+            <div className="adm-card space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <span className="adm-card-label">Enrolled Students</span>
+                  <h2 className="mt-1 text-lg font-semibold text-[var(--color-ink)]">
+                    Active &amp; Past Enrollments ({enrolledStudents.length})
+                  </h2>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="search"
+                    value={studentSearch}
+                    onChange={(e) => setStudentSearch(e.target.value)}
+                    placeholder="Search email or name..."
+                    className="h-9 w-52 rounded-lg border border-[var(--color-rule-2)] bg-[var(--color-paper)] px-3 text-xs text-[var(--color-ink)]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void refreshStudents(effectiveGrantSlug)}
+                    className="button button-outline !min-h-0 !px-3 !py-1.5 text-xs"
+                  >
+                    Refresh
+                  </button>
+                </div>
+              </div>
+              {studentsLoading ? (
+                <p className="text-xs text-[var(--color-muted)]">Loading students...</p>
+              ) : enrolledStudents.length === 0 ? (
+                <p className="text-xs text-[var(--color-muted)]">No enrolled students found for this course yet.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full border-collapse text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-[var(--color-rule)] text-[var(--color-muted)]">
+                        <th className="py-2 pr-4 font-medium">Student</th>
+                        <th className="py-2 pr-4 font-medium">Email</th>
+                        <th className="py-2 pr-4 font-medium">Status</th>
+                        <th className="py-2 pr-4 font-medium">Expires</th>
+                        <th className="py-2 text-right font-medium">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {enrolledStudents
+                        .filter((st) => {
+                          const q = studentSearch.trim().toLowerCase();
+                          if (!q) return true;
+                          return (
+                            st.email.toLowerCase().includes(q) ||
+                            st.fullName.toLowerCase().includes(q)
+                          );
+                        })
+                        .map((st) => {
+                          const isEditing = editingEmail === st.email;
+                          const isBusy = updatingEmail === st.email || revokingEmail === st.email;
+                          return (
+                            <tr key={st.id} className="border-b border-[var(--color-rule)]/60">
+                              <td className="py-2 pr-4 font-medium text-[var(--color-ink)]">{st.fullName}</td>
+                              <td className="py-2 pr-4 text-[var(--color-muted)]">{st.email}</td>
+                              <td className="py-2 pr-4">
+                                <span className={st.active ? 'font-semibold text-emerald-500' : 'text-red-500'}>
+                                  {st.active ? `Active (${st.daysRemaining}d left)` : 'Expired / Revoked'}
+                                </span>
+                              </td>
+                              <td className="py-2 pr-4 tabular-nums text-[var(--color-muted)]">
+                                {isEditing ? (
+                                  <div className="flex items-center gap-1.5">
+                                    <input
+                                      type="date"
+                                      value={editingDate}
+                                      onChange={(e) => setEditingDate(e.target.value)}
+                                      className="h-8 rounded border border-[var(--color-rule-2)] bg-[var(--color-paper)] px-2 text-xs text-[var(--color-ink)]"
+                                    />
+                                    <button
+                                      type="button"
+                                      disabled={isBusy || !editingDate}
+                                      onClick={() => void handleSaveStudentDate(st)}
+                                      className="cursor-pointer rounded bg-[var(--color-accent)] px-2 py-1 text-[11px] font-semibold text-[var(--color-accent-ink)] disabled:opacity-50"
+                                    >
+                                      Save
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingEmail(null);
+                                        setEditingDate('');
+                                      }}
+                                      className="cursor-pointer text-[11px] text-[var(--color-muted)] hover:underline"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </div>
+                                ) : st.currentPeriodEnd ? (
+                                  new Date(st.currentPeriodEnd).toLocaleDateString()
+                                ) : (
+                                  '—'
+                                )}
+                              </td>
+                              <td className="py-2 text-right">
+                                <div className="inline-flex items-center gap-2.5">
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => void handleExtendStudent(st, 30)}
+                                    className="cursor-pointer font-medium text-emerald-500 hover:underline disabled:opacity-50"
+                                  >
+                                    +30d
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => {
+                                      setEditingEmail(st.email);
+                                      setEditingDate(
+                                        st.currentPeriodEnd
+                                          ? new Date(st.currentPeriodEnd).toISOString().slice(0, 10)
+                                          : new Date().toISOString().slice(0, 10)
+                                      );
+                                    }}
+                                    className="cursor-pointer font-medium text-[var(--color-ink)] hover:underline disabled:opacity-50"
+                                  >
+                                    Edit Date
+                                  </button>
+                                  {st.active ? (
+                                    <button
+                                      type="button"
+                                      disabled={isBusy}
+                                      onClick={() => void handleRevokeStudent(st.email)}
+                                      className="cursor-pointer font-medium text-red-500 hover:underline disabled:opacity-50"
+                                    >
+                                      {revokingEmail === st.email ? '...' : 'Revoke'}
+                                    </button>
+                                  ) : null}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
           </div>
         ) : null}
 
