@@ -1,8 +1,10 @@
 import {
   ChannelType,
   Client,
+  DiscordAPIError,
   Events,
   GatewayIntentBits,
+  RESTJSONErrorCodes,
   ThreadAutoArchiveDuration,
   type CategoryChannel,
   type Guild,
@@ -214,7 +216,10 @@ async function resolveStudentThread(params: {
         }
         return ch;
       }
-    } catch {
+    } catch (err) {
+      if (!(err instanceof DiscordAPIError && err.code === RESTJSONErrorCodes.UnknownChannel)) {
+        throw err;
+      }
       // Thread was deleted in Discord; recreate below.
     }
   }
@@ -260,7 +265,20 @@ async function resolveStudentThread(params: {
 
 const DISCORD_API_BASE = 'https://discord.com/api/v10';
 
+let restBlockedUntil = 0;
+
+class DiscordRestError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
 async function discordRest<T>(path: string, token: string, init?: RequestInit): Promise<T> {
+  if (Date.now() < restBlockedUntil) {
+    throw new DiscordRestError(429, `Discord REST paused, skipped ${path}`);
+  }
   const res = await fetch(`${DISCORD_API_BASE}${path}`, {
     ...init,
     headers: {
@@ -269,9 +287,14 @@ async function discordRest<T>(path: string, token: string, init?: RequestInit): 
       ...(init?.headers ?? {}),
     },
   });
+  if (res.status === 429) {
+    const seconds = Number(res.headers.get('retry-after')) || 600;
+    restBlockedUntil = Date.now() + seconds * 1000;
+    throw new DiscordRestError(429, `Discord REST 429 ${path}, pausing ${seconds}s`);
+  }
   if (!res.ok) {
     const text = await res.text().catch(() => '');
-    throw new Error(`Discord REST ${res.status} ${path}: ${text.slice(0, 200)}`);
+    throw new DiscordRestError(res.status, `Discord REST ${res.status} ${path}: ${text.slice(0, 200)}`);
   }
   return (await res.json()) as T;
 }
@@ -330,7 +353,8 @@ async function resolveStudentThreadRest(params: {
         }
         return existing.threadId;
       }
-    } catch {
+    } catch (err) {
+      if (!(err instanceof DiscordRestError && err.status === 404)) throw err;
       // Thread was deleted; recreate below.
     }
   }
@@ -398,15 +422,20 @@ async function resolveStudentThreadRest(params: {
   return thread.id;
 }
 
+const caughtUp = new Set<string>();
+
 /**
  * Pulls recent non-bot replies from the student's Discord thread over REST
- * when the WebSocket gateway is offline (e.g. rate-limited on shared hosts).
+ * when the WebSocket gateway is offline (e.g. rate-limited on shared hosts),
+ * and catches up each thread once after the gateway connects.
  */
 export async function syncDiscordRepliesForThread(
   courseId: string,
   studentId: string
 ): Promise<void> {
-  if (client) return; // WebSocket MessageCreate already handles live sync
+  const key = `${courseId}:${studentId}`;
+  if (client && caughtUp.has(key)) return;
+  if (Date.now() < restBlockedUntil) return;
 
   const env = getEnv();
   const token = env.DISCORD_BOT_TOKEN?.trim();
@@ -459,6 +488,8 @@ export async function syncDiscordRepliesForThread(
       createdAt: new Date(m.timestamp),
     });
   }
+
+  if (client) caughtUp.add(key);
 }
 
 /**
