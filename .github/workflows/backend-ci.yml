@@ -2,13 +2,13 @@ name: Backend CI
 
 on:
   push:
-    branches: [dev-backend]
+    branches: [dev-backend, staging-backend]
     paths:
       - 'backend/**'
       - 'render.yaml'
       - '.github/workflows/backend-ci.yml'
   pull_request:
-    branches: [dev-backend]
+    branches: [dev-backend, staging-backend]
     paths:
       - 'backend/**'
       - 'render.yaml'
