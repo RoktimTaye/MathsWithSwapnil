@@ -42,13 +42,29 @@ export function startDiscordBot(): Promise<Client | null> {
   if (readyPromise) return readyPromise;
 
   const env = getEnv();
-  if (!env.DISCORD_BOT_TOKEN || !env.DISCORD_GUILD_ID) {
+  const token = env.DISCORD_BOT_TOKEN?.trim();
+  const guildId = env.DISCORD_GUILD_ID?.trim();
+  if (!token || !guildId) {
+    console.warn('[discord] Bot disabled: missing DISCORD_BOT_TOKEN or DISCORD_GUILD_ID');
     return Promise.resolve(null);
   }
 
-  const token = env.DISCORD_BOT_TOKEN;
+  console.log('[discord] Starting bot login...');
 
   readyPromise = new Promise<Client | null>((resolve) => {
+    let settled = false;
+    const finish = (value: Client | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(loginTimer);
+      resolve(value);
+    };
+
+    const loginTimer = setTimeout(() => {
+      console.error('[discord] Bot login timed out after 20s (gateway unreachable or rate-limited)');
+      finish(null);
+    }, 20_000);
+
     const bot = new Client({
       intents: [
         GatewayIntentBits.Guilds,
@@ -60,7 +76,7 @@ export function startDiscordBot(): Promise<Client | null> {
     bot.once(Events.ClientReady, (readyClient) => {
       client = readyClient;
       console.log(`Discord Course Messenger connected as ${readyClient.user.tag}`);
-      resolve(readyClient);
+      finish(readyClient);
     });
 
     bot.on(Events.MessageCreate, (message) => {
@@ -105,11 +121,19 @@ export function startDiscordBot(): Promise<Client | null> {
       console.error('Discord client error:', err);
     });
 
+    bot.on(Events.ShardError, (err) => {
+      console.error('[discord] Shard error:', err);
+    });
+
+    bot.on(Events.Warn, (msg) => {
+      console.warn('[discord] Warn:', msg);
+    });
+
     bot.login(token).catch((err) => {
       console.error('Discord bot login failed (continuing without Discord sync):', err);
       client = null;
       readyPromise = null;
-      resolve(null);
+      finish(null);
     });
   });
 
