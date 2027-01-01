@@ -10,20 +10,20 @@ This document summarizes all recent backend/frontend additions and provides the 
 
 ### Backend (`dev-backend`)
 - **2-Way Discord Course Messenger**
-  - [`backend/src/lib/discord-messenger.ts`](../mws-backend/backend/src/lib/discord-messenger.ts): Connects on server startup (`startDiscordBot()`), auto-creates a `Course Doubts` category, per-course text channels, and per-student threads (`Name (email)`). Forwards student doubts to Discord and syncs admin replies from Discord threads back into Neon `course_messages`.
-  - [`backend/src/db/schema.ts`](../mws-backend/backend/src/db/schema.ts): Added `discord_threads` table (`course_id`, `student_id`, `channel_id`, `thread_id`, `created_at`).
-  - [`backend/src/routes/messages.ts`](../mws-backend/backend/src/routes/messages.ts): Triggers `forwardStudentMessageToDiscord(...)` when students post messages.
-  - [`backend/src/server.ts`](../mws-backend/backend/src/server.ts): Starts `startDiscordBot()` on boot (safe no-op when `DISCORD_BOT_TOKEN` / `DISCORD_GUILD_ID` are unset).
+  - [`backend/src/lib/discord-messenger.ts`](https://github.com/RoktimTaye/MathsWithSwapnil/blob/dev-backend/backend/src/lib/discord-messenger.ts): Connects on server startup (`startDiscordBot()`), auto-creates a `Course Doubts` category, per-course text channels, and per-student threads (`Name (email)`). Forwards student doubts to Discord and syncs admin replies from Discord threads back into Neon `course_messages`.
+  - [`backend/src/db/schema.ts`](https://github.com/RoktimTaye/MathsWithSwapnil/blob/dev-backend/backend/src/db/schema.ts): Added `discord_threads` table (`course_id`, `student_id`, `channel_id`, `thread_id`, `created_at`).
+  - [`backend/src/routes/messages.ts`](https://github.com/RoktimTaye/MathsWithSwapnil/blob/dev-backend/backend/src/routes/messages.ts): Triggers `forwardStudentMessageToDiscord(...)` when students post messages.
+  - [`backend/src/server.ts`](https://github.com/RoktimTaye/MathsWithSwapnil/blob/dev-backend/backend/src/server.ts): Starts `startDiscordBot()` on boot (safe no-op when `DISCORD_BOT_TOKEN` / `DISCORD_GUILD_ID` are unset).
 - **6-Digit Email OTP Password Reset (Brevo / SMTP)**
-  - [`backend/src/lib/mailer.ts`](../mws-backend/backend/src/lib/mailer.ts): Nodemailer SMTP transport (`sendPasswordResetOtpEmail`) with clean centered OTP email template.
-  - [`backend/src/routes/auth.ts`](../mws-backend/backend/src/routes/auth.ts):
+  - [`backend/src/lib/mailer.ts`](https://github.com/RoktimTaye/MathsWithSwapnil/blob/dev-backend/backend/src/lib/mailer.ts): Nodemailer SMTP transport (`sendPasswordResetOtpEmail`) with clean centered OTP email template.
+  - [`backend/src/routes/auth.ts`](https://github.com/RoktimTaye/MathsWithSwapnil/blob/dev-backend/backend/src/routes/auth.ts):
     - `POST /api/auth/forgot-password`: Returns `404` (`No account found with this email. Please create an account first.`) for unregistered emails; otherwise invalidates old OTPs, generates a 6-digit OTP (15-min TTL), and emails it.
     - `POST /api/auth/verify-reset-otp`: Validates `{ email, otp }` without consuming the token so the UI can auto-verify as soon as 6 digits are entered.
     - `POST /api/auth/reset-password`: Verifies `{ email, otp, password }`, updates `passwordHash`, marks OTP used, and revokes old sessions.
     - `POST /api/auth/login`: Returns `404` (`No account found with this email. Please create an account first.`) for unregistered emails and `401` (`Invalid password. Please try again.`) for wrong passwords.
-  - [`backend/src/env.ts`](../mws-backend/backend/src/env.ts): Added optional `DISCORD_BOT_TOKEN`, `DISCORD_GUILD_ID`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`.
+  - [`backend/src/env.ts`](https://github.com/RoktimTaye/MathsWithSwapnil/blob/dev-backend/backend/src/env.ts): Added optional `DISCORD_BOT_TOKEN`, `DISCORD_GUILD_ID`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`.
 - **Google OAuth Auto-Registration**
-  - [`backend/src/routes/auth.ts`](../mws-backend/backend/src/routes/auth.ts) (`/api/auth/google/callback`): Automatically registers new verified Google users into Neon `profiles` and logs returning users in.
+  - [`backend/src/routes/auth.ts`](https://github.com/RoktimTaye/MathsWithSwapnil/blob/dev-backend/backend/src/routes/auth.ts) (`/api/auth/google/callback`): Automatically registers new verified Google users into Neon `profiles` and logs returning users in.
 - **Private Google Drive PDF Notes**
   - Server-side PDF rendering with email/date watermarking, per-course uploads/deletes from `/adminswapnil`, and protected `/notes` viewer.
 
@@ -39,9 +39,9 @@ This document summarizes all recent backend/frontend additions and provides the 
 
 ## 2. Database Migration (Run Before Live Traffic)
 
-In `backend` (with production `DATABASE_URL` set):
+In `backend` (Drizzle prefers `DATABASE_URL_UNPOOLED`, then `DIRECT_URL`, then `DATABASE_URL` — explicitly set `DATABASE_URL_UNPOOLED` to your **production** unpooled Neon URL and verify the target host before running):
 ```bash
-npx drizzle-kit push --force
+DATABASE_URL_UNPOOLED="postgresql://<prod-unpooled-url>" npx drizzle-kit push --force
 ```
 This ensures all tables—including `discord_threads`, `course_messages`, `course_notes`, `password_reset_tokens`, `enrollments`, `sessions`, and `profiles`—exist in production Neon.
 
@@ -88,7 +88,7 @@ GOOGLE_CLIENT_ID=...
 GOOGLE_CLIENT_SECRET=...
 GOOGLE_REDIRECT_URI=https://api.mathswithswapnil.com/api/auth/google/callback
 
-# Google Drive Private Notes
+# Google Drive Private Notes (folder must live in a Google Shared Drive or use a delegated human identity; service accounts have no personal My Drive quota)
 GOOGLE_DRIVE_NOTES_FOLDER_ID=1NeHLsHSkTGpXdT1a_a5LSYehhHaODYbl
 GOOGLE_SERVICE_ACCOUNT_EMAIL=...
 GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"

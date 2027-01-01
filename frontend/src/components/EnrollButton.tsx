@@ -42,35 +42,46 @@ function loadRazorpayScript(): Promise<boolean> {
   if (window.Razorpay) return Promise.resolve(true);
 
   return new Promise((resolve) => {
+    let settled = false;
+    let timer = 0;
     const existing = document.querySelector<HTMLScriptElement>('script[data-razorpay-sdk="true"]');
-    if (existing) {
-      if (existing.dataset.failed === 'true') {
-        existing.remove();
-      } else {
-        existing.addEventListener('load', () => resolve(true), { once: true });
-        existing.addEventListener(
-          'error',
-          () => {
-            existing.remove();
-            resolve(false);
-          },
-          { once: true }
-        );
-        return;
-      }
+    const script =
+      existing && existing.dataset.failed !== 'true' ? existing : document.createElement('script');
+
+    if (existing && existing.dataset.failed === 'true') {
+      existing.remove();
     }
 
-    const script = document.createElement('script');
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-    script.async = true;
-    script.dataset.razorpaySdk = 'true';
-    script.onload = () => resolve(true);
-    script.onerror = () => {
-      script.dataset.failed = 'true';
-      script.remove();
-      resolve(false);
+    const cleanup = () => {
+      window.clearTimeout(timer);
+      script.removeEventListener('load', onLoad);
+      script.removeEventListener('error', onError);
     };
-    document.body.appendChild(script);
+
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (!ok) {
+        script.dataset.failed = 'true';
+        script.remove();
+      }
+      resolve(ok);
+    };
+
+    const onLoad = () => finish(Boolean(window.Razorpay));
+    const onError = () => finish(false);
+
+    timer = window.setTimeout(() => finish(false), 15000);
+    script.addEventListener('load', onLoad, { once: true });
+    script.addEventListener('error', onError, { once: true });
+
+    if (!script.parentNode) {
+      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      script.async = true;
+      script.dataset.razorpaySdk = 'true';
+      document.body.appendChild(script);
+    }
   });
 }
 
@@ -158,15 +169,26 @@ export function EnrollButton({
       });
       setPendingVerification(null);
 
-      let resolvedUser = user;
-      if (!resolvedUser) {
-        try {
-          const meRes = await authApi.me();
-          resolvedUser = meRes.user;
-          setUser(meRes.user);
-        } catch {
-          // Proceed without user identity if unavailable
-        }
+      let resolvedUser: AuthUser | null = null;
+      try {
+        const meRes = await authApi.me();
+        resolvedUser = meRes.user;
+        setUser(meRes.user);
+      } catch {
+        resolvedUser = null;
+      }
+
+      if (!resolvedUser?.email) {
+        setPendingVerification({
+          response,
+          amountInr: orderAmountInr,
+          paidAt: capturedPaidAt,
+          validityDays: orderValidityDays
+        });
+        setError('Payment verified, but we could not confirm your signed-in account. Please sign in or click Retry.');
+        setCanRetry(true);
+        setLoading(false);
+        return;
       }
 
       const formattedPaidAt = verifyRes.paidAt

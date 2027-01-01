@@ -42,10 +42,8 @@ This guide documents:
 
 ## 2. Current `localStorage` vs. Database State
 
-- **Keep in `localStorage`:** `theme` (`day` / `dark` mode preference in `src/app/layout.tsx` and `animated-theme-toggler.tsx`).
-- **Currently in `localStorage` (move to Neon Postgres APIs before production):**
-  1. Lesson completion checkboxes (`mws-progress-<slug>` in `src/components/CoursePlayer.tsx`)
-  2. Student ↔ Admin Course Messenger (`src/lib/course-messenger.ts`)
+- **Keep in `localStorage`:** `theme` (`day` / `dark` mode preference in `src/app/layout.tsx` and `animated-theme-toggler.tsx`), and lesson completion checkboxes (`mws-progress-<slug>` in `src/components/CoursePlayer.tsx`).
+- **Already persisted in Neon Postgres APIs:** Student ↔ Admin Course Messenger (`course_messages` + `discord_threads` via `/api/courses/:slug/messages`).
 
 ---
 
@@ -86,10 +84,11 @@ Deploy `backend/` to your Node host (e.g., Render / Railway / VPS) with:
   - `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY="<rotated-private-key-with-\n-escapes>"`
   - `NOTES_ALLOWED_EMAILS=<comma-separated-approved-emails>` (optional; enrolled students & admins also have access)
   - `NOTES_ALLOWED_DOMAINS=<comma-separated-domains>` (optional)
+  - `BREVO_API_KEY=<brevo-transactional-api-key>` (required for HTTPS email OTP delivery on Render Free Tier) or `SMTP_USER=<brevo-smtp-login>` + `SMTP_PASS=<brevo-smtp-key>`, plus `MAIL_FROM=Maths With Swapnil <boruahswapnil30@gmail.com>` (see [deployment.md](../deployment.md) for full Brevo sender verification steps)
 - Point Razorpay Dashboard Webhook URL to `https://api.mathswithswapnil.com/api/webhooks/razorpay` (using your live webhook secret).
 - In **Google Cloud Console**:
   - Add `https://api.mathswithswapnil.com/api/auth/google/callback` to **Authorized redirect URIs** and `https://mathswithswapnil.com` to **Authorized JavaScript origins**, then publish the OAuth consent screen.
-  - Rotate/generate a fresh Service Account JSON key before production and share the restricted Drive folder with the service account email (**Editor** for Admin uploads, or **Viewer** for Drive-only).
+  - Rotate/generate a fresh Service Account JSON key before production and place `GOOGLE_DRIVE_NOTES_FOLDER_ID` inside a **Google Shared Drive** with **Content Manager / Editor** access for the service account (or use a delegated human identity; personal My Drive folders lack service-account storage quota for Admin uploads — see [deployment.md](../deployment.md)).
 
 ### Step 4: Deploy Frontend (`dev-frontend`)
 Deploy `frontend/` to Vercel (root directory: `frontend`) with:

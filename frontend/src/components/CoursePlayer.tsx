@@ -158,7 +158,7 @@ export function CoursePlayer({
   backendLessons?: BackendLesson[];
 }) {
   const lessons =
-    backendLessons && backendLessons.length > 0
+    Array.isArray(backendLessons)
       ? backendLessons.map((l, idx) => ({
           id: l.id,
           number: idx + 1,
@@ -360,26 +360,9 @@ export function CoursePlayer({
     courseQuizzes.find((q) => q.id === selectedQuizId) ?? courseQuizzes[0] ?? null;
   const hasActiveSubscription = Boolean(subscription?.active);
   const canWatchLesson = Boolean(activeLesson?.isFreePreview || hasActiveSubscription);
-  const progressPct = Math.round((completedIds.length / Math.max(1, lessons.length)) * 100);
-
-  useEffect(() => {
-    let cancelled = false;
-    notesApi
-      .list()
-      .then((res) => {
-        if (cancelled) return;
-        const matched = (res.notes ?? []).filter(
-          (n) => n.courseSlug.toLowerCase() === subject.slug.toLowerCase()
-        );
-        setCourseNotes(matched);
-      })
-      .catch(() => {
-        if (!cancelled) setCourseNotes([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [subject.slug, subRetryKey]);
+  const completedSet = new Set(completedIds);
+  const completedCount = lessons.reduce((acc, l) => acc + (completedSet.has(l.id) ? 1 : 0), 0);
+  const progressPct = Math.round((completedCount / Math.max(1, lessons.length)) * 100);
 
   useEffect(() => {
     let cancelled = false;
@@ -612,7 +595,7 @@ export function CoursePlayer({
         </div>
         <div className="learn-progress-pill num">
           <span>
-            {completedIds.length} / {lessons.length} completed ({progressPct}%)
+            {completedCount} / {lessons.length} completed ({progressPct}%)
             {subscription?.active
               ? subscription.currentPeriodEnd
                 ? ` · Expires ${new Date(subscription.currentPeriodEnd).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}`
@@ -957,6 +940,27 @@ export function CoursePlayer({
                       type="button"
                       className="button button-outline"
                       onClick={() => setQuizRetryKey((k) => k + 1)}
+                    >
+                      Retry
+                    </button>
+                  </div>
+                ) : !subChecked ? (
+                  <div className="space-y-3 py-2" aria-busy="true" aria-label="Checking quiz access">
+                    <div className="h-5 w-48 animate-pulse rounded bg-[var(--color-rule)]" />
+                    <div className="h-11 rounded-lg bg-[var(--color-rule)]" />
+                  </div>
+                ) : subError && !activeQuizMeta?.isFreePreview ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3>{activeQuizMeta?.title ?? 'Course Quiz'}</h3>
+                      <p className="text-sm text-red-500" role="alert">
+                        Unable to verify your enrollment right now.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="button button-outline"
+                      onClick={() => setSubRetryKey((k) => k + 1)}
                     >
                       Retry
                     </button>

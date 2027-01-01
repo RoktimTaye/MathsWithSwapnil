@@ -1,6 +1,6 @@
 'use client';
 
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Footer } from '@/components/Footer';
@@ -9,8 +9,7 @@ import { LoaderThree } from '@/components/ui/loader';
 
 export function SiteChrome({ children }: { children: ReactNode }) {
   const pathname = usePathname() || '';
-  const reduceMotion = useReducedMotion();
-  const [showSplash, setShowSplash] = useState(true);
+  const [showSplash, setShowSplash] = useState(false);
 
   useEffect(() => {
     if (typeof window !== 'undefined' && 'scrollRestoration' in window.history) {
@@ -19,10 +18,7 @@ export function SiteChrome({ children }: { children: ReactNode }) {
         window.scrollTo(0, 0);
       }
     }
-    const delay = reduceMotion ? 0 : 900;
-    const timer = window.setTimeout(() => setShowSplash(false), delay);
-    return () => window.clearTimeout(timer);
-  }, [reduceMotion]);
+  }, []);
 
   const isStandalone =
     pathname === '/login' ||

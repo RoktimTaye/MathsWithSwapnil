@@ -148,8 +148,28 @@ def prepare_review_policy(tree, base, head, env):
         raise ValueError("project review policy is still present in the worktree; no review started")
 
 
+def _resolve_ocr_command(path_env):
+    ocr_bin = shutil.which("ocr", path=path_env)
+    if not ocr_bin:
+        raise FileNotFoundError("ocr CLI not found in sanitized PATH")
+    ocr_path = str(Path(ocr_bin).resolve())
+    if os.name == "nt" and ocr_path.lower().endswith((".cmd", ".bat")):
+        content = Path(ocr_path).read_text(encoding="utf-8", errors="ignore")
+        m = re.search(r'"%dp0%\\([^"]+\.m?js)"', content, re.IGNORECASE)
+        if not m:
+            raise RuntimeError(f"cannot safely resolve Node entry point from Windows launcher: {ocr_path}")
+        entry = (Path(ocr_path).parent / m.group(1)).resolve()
+        if not entry.exists():
+            raise FileNotFoundError(f"resolved OCR entry point does not exist: {entry}")
+        node_bin = shutil.which("node", path=path_env)
+        if not node_bin:
+            raise FileNotFoundError("node executable not found in sanitized PATH")
+        return [str(Path(node_bin).resolve()), str(entry)]
+    return [ocr_path]
+
+
 def review(folder, base, head, background, env):
-    args = ["ocr", "review", "--repo", str(folder / "worktree"), "--from", base, "--to", head,
+    args = [*_resolve_ocr_command(env.get("PATH", "")), "review", "--repo", str(folder / "worktree"), "--from", base, "--to", head,
             "--audience", "agent", "--analysis", "--format", "json", "--output", str(folder / "review.json")]
     if background:
         args.extend(["--background", background])

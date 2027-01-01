@@ -48,7 +48,7 @@ export function LoginPortal({ returnTo }: { returnTo?: string }) {
   const [oauthError] = useState(() => {
     if (typeof window === 'undefined') return '';
     const code = new URLSearchParams(window.location.search).get('error') || '';
-    return GOOGLE_ERROR_MESSAGES[code] || '';
+    return Object.hasOwn(GOOGLE_ERROR_MESSAGES, code) ? GOOGLE_ERROR_MESSAGES[code] : '';
   });
 
   useEffect(() => {

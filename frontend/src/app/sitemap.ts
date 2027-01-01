@@ -1,8 +1,8 @@
 import type { MetadataRoute } from 'next';
-import { subjects } from '@/content/site';
+import { fetchCoursesFromBackend } from '@/lib/courses';
 import { SITE_URL } from '@/lib/seo';
 
-export default function sitemap(): MetadataRoute.Sitemap {
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const staticRoutes: MetadataRoute.Sitemap = [
     { url: `${SITE_URL}/`, changeFrequency: 'weekly', priority: 1 },
     { url: `${SITE_URL}/courses`, changeFrequency: 'weekly', priority: 0.9 },
@@ -12,7 +12,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { url: `${SITE_URL}/contact`, changeFrequency: 'monthly', priority: 0.6 }
   ];
 
-  const courseRoutes: MetadataRoute.Sitemap = subjects.map((subject) => ({
+  const courses = await fetchCoursesFromBackend();
+  const courseRoutes: MetadataRoute.Sitemap = courses.map((subject) => ({
     url: `${SITE_URL}/courses/${subject.slug}`,
     changeFrequency: 'weekly',
     priority: 0.9

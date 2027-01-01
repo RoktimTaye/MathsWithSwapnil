@@ -279,9 +279,16 @@ export function LoadingButton({
             event.preventDefault();
             return;
           }
-          if (type === "button") {
-            run();
+          if (type === "submit") {
+            const form = event.currentTarget.form;
+            if (form && !form.reportValidity()) {
+              return;
+            }
+            event.preventDefault();
+            void run();
+            return;
           }
+          void run();
         }}
         className={`relative inline-flex h-9 select-none items-center justify-center rounded-[9px] border px-3.5 text-[13px] font-semibold outline-none transition-[border-color,box-shadow,background-color] duration-150 disabled:opacity-50 ${surfaceClasses} ${className}`}
         style={{ borderRadius: 9, touchAction: "manipulation" }}
