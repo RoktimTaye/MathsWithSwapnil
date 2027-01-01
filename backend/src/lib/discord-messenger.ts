@@ -9,7 +9,7 @@ import {
   type TextChannel,
   type ThreadChannel,
 } from 'discord.js';
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { getDb } from '../db/index.js';
 import { courseMessages, discordThreads } from '../db/schema.js';
 import { getEnv } from '../env.js';
@@ -258,9 +258,213 @@ async function resolveStudentThread(params: {
   return thread;
 }
 
+const DISCORD_API_BASE = 'https://discord.com/api/v10';
+
+async function discordRest<T>(path: string, token: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${DISCORD_API_BASE}${path}`, {
+    ...init,
+    headers: {
+      Authorization: `Bot ${token}`,
+      'Content-Type': 'application/json',
+      ...(init?.headers ?? {}),
+    },
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(`Discord REST ${res.status} ${path}: ${text.slice(0, 200)}`);
+  }
+  return (await res.json()) as T;
+}
+
+type RestChannel = {
+  id: string;
+  type: number;
+  name?: string;
+  parent_id?: string | null;
+  thread_metadata?: { archived?: boolean };
+};
+
+type RestMessage = {
+  id: string;
+  content: string;
+  timestamp: string;
+  author: {
+    id: string;
+    username: string;
+    global_name?: string | null;
+    bot?: boolean;
+  };
+};
+
+async function resolveStudentThreadRest(params: {
+  token: string;
+  guildId: string;
+  courseId: string;
+  courseSlug: string;
+  courseTitle: string;
+  studentId: string;
+  studentName: string;
+  studentEmail: string;
+}): Promise<string> {
+  const db = getDb();
+  const [existing] = await db
+    .select()
+    .from(discordThreads)
+    .where(
+      and(
+        eq(discordThreads.courseId, params.courseId),
+        eq(discordThreads.studentId, params.studentId)
+      )
+    )
+    .limit(1);
+
+  if (existing) {
+    try {
+      const ch = await discordRest<RestChannel>(`/channels/${existing.threadId}`, params.token);
+      if (ch && ch.id) {
+        if (ch.thread_metadata?.archived) {
+          await discordRest(`/channels/${existing.threadId}`, params.token, {
+            method: 'PATCH',
+            body: JSON.stringify({ archived: false }),
+          });
+        }
+        return existing.threadId;
+      }
+    } catch {
+      // Thread was deleted; recreate below.
+    }
+  }
+
+  const channels = await discordRest<RestChannel[]>(`/guilds/${params.guildId}/channels`, params.token);
+  let category = channels.find(
+    (c) => c.type === 4 && c.name?.toLowerCase() === CATEGORY_NAME.toLowerCase()
+  );
+  if (!category) {
+    category = await discordRest<RestChannel>(`/guilds/${params.guildId}/channels`, params.token, {
+      method: 'POST',
+      body: JSON.stringify({ name: CATEGORY_NAME, type: 4 }),
+    });
+  }
+
+  const channelName = sanitizeChannelName(params.courseSlug);
+  let courseChannel = channels.find(
+    (c) => c.type === 0 && c.name === channelName && (!category || c.parent_id === category.id)
+  );
+  if (!courseChannel) {
+    courseChannel = await discordRest<RestChannel>(`/guilds/${params.guildId}/channels`, params.token, {
+      method: 'POST',
+      body: JSON.stringify({
+        name: channelName,
+        type: 0,
+        parent_id: category.id,
+        topic: `Student doubts for ${params.courseTitle}`.slice(0, 1024),
+      }),
+    });
+  }
+
+  const thread = await discordRest<RestChannel>(`/channels/${courseChannel.id}/threads`, params.token, {
+    method: 'POST',
+    body: JSON.stringify({
+      name: buildThreadName(params.studentName, params.studentEmail),
+      auto_archive_duration: 10080,
+      type: 11,
+    }),
+  });
+
+  await discordRest(`/channels/${thread.id}/messages`, params.token, {
+    method: 'POST',
+    body: JSON.stringify({
+      content: `**New Student Thread**\n• **Student:** ${params.studentName} (\`${params.studentEmail}\`)\n• **Course:** ${params.courseTitle}\n*Reply directly in this thread — your reply will appear in the student's Course Player.*`,
+      allowed_mentions: { parse: [] },
+    }),
+  });
+
+  await db
+    .insert(discordThreads)
+    .values({
+      courseId: params.courseId,
+      studentId: params.studentId,
+      channelId: courseChannel.id,
+      threadId: thread.id,
+    })
+    .onConflictDoUpdate({
+      target: [discordThreads.courseId, discordThreads.studentId],
+      set: {
+        channelId: courseChannel.id,
+        threadId: thread.id,
+      },
+    });
+
+  return thread.id;
+}
+
+/**
+ * Pulls recent non-bot replies from the student's Discord thread over REST
+ * when the WebSocket gateway is offline (e.g. rate-limited on shared hosts).
+ */
+export async function syncDiscordRepliesForThread(
+  courseId: string,
+  studentId: string
+): Promise<void> {
+  if (client) return; // WebSocket MessageCreate already handles live sync
+
+  const env = getEnv();
+  const token = env.DISCORD_BOT_TOKEN?.trim();
+  const guildId = env.DISCORD_GUILD_ID?.trim();
+  if (!token || !guildId) return;
+
+  const db = getDb();
+  const [mapping] = await db
+    .select()
+    .from(discordThreads)
+    .where(and(eq(discordThreads.courseId, courseId), eq(discordThreads.studentId, studentId)))
+    .limit(1);
+
+  if (!mapping) return;
+
+  const [latestAdmin] = await db
+    .select({ createdAt: courseMessages.createdAt })
+    .from(courseMessages)
+    .where(
+      and(
+        eq(courseMessages.courseId, courseId),
+        eq(courseMessages.studentId, studentId),
+        eq(courseMessages.senderRole, 'admin')
+      )
+    )
+    .orderBy(desc(courseMessages.createdAt))
+    .limit(1);
+
+  const cutoffMs = latestAdmin?.createdAt ? new Date(latestAdmin.createdAt).getTime() : 0;
+
+  const messages = await discordRest<RestMessage[]>(
+    `/channels/${mapping.threadId}/messages?limit=25`,
+    token
+  );
+
+  const toInsert = messages
+    .filter((m) => !m.author.bot && m.content.trim().length > 0)
+    .filter((m) => new Date(m.timestamp).getTime() > cutoffMs)
+    .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+
+  for (const m of toInsert) {
+    const senderName = (m.author.global_name || m.author.username || 'Swapnil Sir').slice(0, 120);
+    await db.insert(courseMessages).values({
+      courseId,
+      studentId,
+      senderRole: 'admin',
+      senderName,
+      lessonTitle: null,
+      content: m.content.trim().slice(0, 2000),
+      createdAt: new Date(m.timestamp),
+    });
+  }
+}
+
 /**
  * Forwards a student's course doubt to their dedicated Discord thread.
- * Safe no-op if Discord is not configured or not yet connected.
+ * Uses the live Discord WebSocket client when available, falling back to
+ * Discord HTTPS REST API if the gateway is unreachable or rate-limited.
  */
 export async function forwardStudentMessageToDiscord(params: {
   courseId: string;
@@ -273,12 +477,33 @@ export async function forwardStudentMessageToDiscord(params: {
   content: string;
 }): Promise<void> {
   const env = getEnv();
-  if (!env.DISCORD_BOT_TOKEN || !env.DISCORD_GUILD_ID) return;
+  const token = env.DISCORD_BOT_TOKEN?.trim();
+  const guildId = env.DISCORD_GUILD_ID?.trim();
+  if (!token || !guildId) return;
 
   const activeClient = client ?? (await startDiscordBot());
-  if (!activeClient) return;
+  if (!activeClient) {
+    const threadId = await resolveStudentThreadRest({
+      token,
+      guildId,
+      courseId: params.courseId,
+      courseSlug: params.courseSlug,
+      courseTitle: params.courseTitle,
+      studentId: params.studentId,
+      studentName: params.studentName,
+      studentEmail: params.studentEmail,
+    });
+    await discordRest(`/channels/${threadId}/messages`, token, {
+      method: 'POST',
+      body: JSON.stringify({
+        content: params.content.slice(0, 2000),
+        allowed_mentions: { parse: [] },
+      }),
+    });
+    return;
+  }
 
-  const guild = await activeClient.guilds.fetch(env.DISCORD_GUILD_ID);
+  const guild = await activeClient.guilds.fetch(guildId);
   const lockKey = `${params.courseId}:${params.studentId}`;
 
   const pending = threadLocks.get(lockKey);

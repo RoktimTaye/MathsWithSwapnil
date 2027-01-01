@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { getDb } from '../db/index.js';
 import { courseMessages, enrollments } from '../db/schema.js';
 import { requireAuth, requireRole, type AuthUser } from '../lib/auth.js';
-import { forwardStudentMessageToDiscord } from '../lib/discord-messenger.js';
+import { forwardStudentMessageToDiscord, syncDiscordRepliesForThread } from '../lib/discord-messenger.js';
 import { getClientIp, HttpError, readJsonBody, sendJson } from '../lib/http.js';
 import { checkRateLimit } from '../lib/rate-limit.js';
 import { getWpCourseBySlug, listWpCourses } from '../lib/wordpress.js';
@@ -109,6 +109,21 @@ export async function handleMessagesRoute(
     if (method === 'GET') {
       const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
       const filterStudentId = reqUrl.searchParams.get('studentId');
+
+      const syncTargetId =
+        user.role === 'admin'
+          ? filterStudentId && UUID_RE.test(filterStudentId)
+            ? filterStudentId
+            : null
+          : user.id;
+
+      if (syncTargetId) {
+        try {
+          await syncDiscordRepliesForThread(detail.course.id, syncTargetId);
+        } catch (err) {
+          console.error('[discord] Failed to sync replies via REST:', err);
+        }
+      }
 
       const condition =
         user.role === 'admin'
