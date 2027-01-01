@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { Bricolage_Grotesque, Instrument_Serif, Manrope } from 'next/font/google';
+import { Bricolage_Grotesque, Dancing_Script, Instrument_Serif, Manrope } from 'next/font/google';
 import { SiteChrome } from '@/components/SiteChrome';
 import { DEFAULT_OG_IMAGE, SITE_NAME, SITE_URL } from '@/lib/seo';
 import './globals.css';
@@ -23,6 +23,13 @@ const instrumentSerif = Instrument_Serif({
   weight: ['400'],
   style: ['normal', 'italic'],
   variable: '--font-instrument-serif',
+  display: 'swap'
+});
+
+const dancingScript = Dancing_Script({
+  subsets: ['latin'],
+  weight: ['600', '700'],
+  variable: '--font-script',
   display: 'swap'
 });
 
@@ -69,7 +76,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={`${bricolage.variable} ${manrope.variable} ${instrumentSerif.variable} dark`} suppressHydrationWarning>
+    <html lang="en" className={`${bricolage.variable} ${manrope.variable} ${instrumentSerif.variable} ${dancingScript.variable} dark`} suppressHydrationWarning>
       <head>
         <script
           dangerouslySetInnerHTML={{
