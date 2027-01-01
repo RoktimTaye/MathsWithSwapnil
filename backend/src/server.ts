@@ -7,6 +7,7 @@ import { getDb } from './db/index.js';
 import { getReleaseInfo } from './env.js';
 import { startDiscordBot } from './lib/discord-messenger.js';
 import { getCorsOrigin, HttpError, sendJson } from './lib/http.js';
+import { handleAdminEnrollmentsRoute } from './routes/admin-enrollments.js';
 import { handleAuthRoute } from './routes/auth.js';
 import { handleContactRoute } from './routes/contact.js';
 import { handleCoursesRoute } from './routes/courses.js';
@@ -55,6 +56,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (await handleAdminEnrollmentsRoute(req, res, method, url.pathname)) return;
     if (await handleAuthRoute(req, res, method, url.pathname)) return;
     if (await handleContactRoute(req, res, method, url.pathname)) return;
     if (await handleCoursesRoute(req, res, method, url.pathname)) return;

@@ -77,6 +77,17 @@ function resolvePricing(pricing) {
     }
     return { priceInr: Math.round(regular), originalPriceInr: null };
 }
+function resolveValidityDays(course) {
+    if (course?.expiration === false) {
+        return DEFAULT_VALIDITY_DAYS;
+    }
+    const raw = course?.end_time;
+    const parsed = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw) : NaN;
+    if (Number.isFinite(parsed) && parsed > 0) {
+        return Math.round(parsed);
+    }
+    return DEFAULT_VALIDITY_DAYS;
+}
 export async function listWpCourses() {
     if (coursesCache && coursesCache.expiresAt > Date.now()) {
         return coursesCache.data;
@@ -90,9 +101,11 @@ export async function listWpCourses() {
         const quizzesCount = c.quizzes_count ?? 0;
         let thumbnailUrl = null;
         let startAt = null;
+        let validityDays = DEFAULT_VALIDITY_DAYS;
         try {
             const settings = await wpFetch(`/wp-json/masterstudy-lms/v2/courses/${c.id}/settings`);
             thumbnailUrl = settings.course?.image?.url ?? null;
+            validityDays = resolveValidityDays(settings.course);
             const rawStart = settings.course?.start_date;
             if (typeof rawStart === 'string' && rawStart.trim()) {
                 const parsedMs = Date.parse(rawStart);
@@ -117,7 +130,7 @@ export async function listWpCourses() {
             instructor: c.author?.name || 'Swapnil Boruah',
             priceInr,
             originalPriceInr,
-            validityDays: DEFAULT_VALIDITY_DAYS,
+            validityDays,
             startAt,
             thumbnailUrl,
             isLive: false,
@@ -150,9 +163,11 @@ export async function getWpCourseBySlug(slug) {
     const plainExcerpt = stripHtml(editRes.course?.excerpt);
     const plainContent = stripHtml(editRes.course?.content);
     const thumbnailUrl = settingsRes.course?.image?.url ?? summary.thumbnailUrl;
+    const validityDays = settingsRes.course ? resolveValidityDays(settingsRes.course) : summary.validityDays;
     const course = {
         ...summary,
         thumbnailUrl,
+        validityDays,
         shortDescription: plainExcerpt || (plainContent ? plainContent.slice(0, 180) : summary.shortDescription),
         description: editRes.course?.content || null,
     };
