@@ -30,7 +30,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   try {
-    if (method === 'GET' && url.pathname === '/api/health') {
+    if ((method === 'GET' || method === 'HEAD') && url.pathname === '/api/health') {
       const startedAt = Date.now();
       try {
         const db = getDb(false);
