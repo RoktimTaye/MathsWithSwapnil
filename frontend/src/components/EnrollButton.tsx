@@ -258,7 +258,7 @@ export function EnrollButton({
       if (courseValidity !== null) {
         setValidityDays(courseValidity);
       }
-      if (enrolled && subscription?.active !== false) {
+      if (enrolled) {
         router.push(`/learn/${slug}`);
         return;
       }

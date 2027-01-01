@@ -141,6 +141,7 @@ export function NotesLibrary() {
         <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by course folder">
           <button
             type="button"
+            aria-pressed={selectedFolder === 'all'}
             onClick={() => setSelectedFolder('all')}
             className={`course-filter-pill${selectedFolder === 'all' ? ' is-active' : ''}`}
           >
@@ -150,6 +151,7 @@ export function NotesLibrary() {
             <button
               key={folder.slug}
               type="button"
+              aria-pressed={selectedFolder === folder.slug}
               onClick={() => setSelectedFolder(folder.slug)}
               className={`course-filter-pill${selectedFolder === folder.slug ? ' is-active' : ''}`}
             >

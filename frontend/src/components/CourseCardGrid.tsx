@@ -52,6 +52,8 @@ export function CourseCardGrid({ initialCourses }: { initialCourses?: Subject[] 
   const [loaded, setLoaded] = useState(
     Boolean(initialCourses && initialCourses.length > 0) || subjects.length > 0
   );
+  const [loadError, setLoadError] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -61,17 +63,18 @@ export function CourseCardGrid({ initialCourses }: { initialCourses?: Subject[] 
         if (cancelled) return;
         const mapped = (res.courses ?? []).map((c, idx) => mapBackendCourseToSubject(c, idx));
         setCourses(mapped);
+        setLoadError(false);
+        setLoaded(true);
       })
       .catch(() => {
-        // Keep initialCourses / static fallback if backend is unreachable
-      })
-      .finally(() => {
-        if (!cancelled) setLoaded(true);
+        if (cancelled) return;
+        setLoadError(true);
+        setLoaded(true);
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [retryKey]);
 
   const sortedSubjects = useMemo(() => {
     const list = [...courses];
@@ -124,6 +127,26 @@ export function CourseCardGrid({ initialCourses }: { initialCourses?: Subject[] 
               </div>
             </div>
           </div>
+        </div>
+      ) : loadError && sortedSubjects.length === 0 ? (
+        <div className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface-card)] px-6 py-10 text-center">
+          <p className="text-sm font-medium text-red-500" role="alert">
+            Unable to load courses right now.
+          </p>
+          <p className="mt-1 text-xs text-[var(--color-muted)]">
+            Please check your connection and try again.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setLoaded(false);
+              setLoadError(false);
+              setRetryKey((k) => k + 1);
+            }}
+            className="button button-outline mt-4"
+          >
+            Retry
+          </button>
         </div>
       ) : sortedSubjects.length === 0 ? (
         <div className="rounded-xl border border-[var(--color-rule)] bg-[var(--color-surface-card)] px-6 py-10 text-center">

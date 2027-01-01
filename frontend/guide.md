@@ -58,7 +58,7 @@ This guide documents:
 
 ### Step 2: Keep WordPress on a Subdomain (Headless LMS)
 1. Move or alias your WordPress admin to **`https://cms.mathswithswapnil.com`** (so Swapnil can continue publishing courses, lessons, PDFs, and quizzes in MasterStudy without affecting the Next.js frontend on `mathswithswapnil.com`).
-2. Run a WordPress URL search-replace (e.g. `wp search-replace https://mathswithswapnil.com https://cms.mathswithswapnil.com`) before DNS cutover so stored `wp-content/uploads/` PDF, lesson, and image URLs resolve to `cms.mathswithswapnil.com`.
+2. Run a WordPress URL search-replace (e.g. `wp search-replace https://mathswithswapnil.com https://cms.mathswithswapnil.com --skip-columns=guid`) before DNS cutover so stored `wp-content/uploads/` PDF, lesson, and image URLs in content and options resolve to `cms.mathswithswapnil.com` without mutating `guid` values.
 3. Update `WP_API_URL=https://cms.mathswithswapnil.com` in your backend production environment.
 
 ### Step 3: Deploy Backend (`dev-backend`)

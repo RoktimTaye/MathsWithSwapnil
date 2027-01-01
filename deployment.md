@@ -109,15 +109,30 @@ MAIL_FROM=Maths With Swapnil <boruahswapnil30@gmail.com>
 
 ## 4. Frontend Deployment (Vercel)
 
+- **Branch Tracking:** Connect your repository in Vercel → **Add New Project**, then go to **Settings → Environments → Production → Branch Tracking** and explicitly set the production branch to `dev-frontend` (or your intended production branch).
+- **Framework Preset:** `Next.js`
 - **Root Directory:** `frontend`
 - **Build Command:** `npm run build`
-- **Domain Redirect:** In Vercel → **Settings → Domains**, configure `www.mathswithswapnil.com` to redirect to `mathswithswapnil.com` (apex) so cookies and CORS always match `CORS_ORIGIN`.
+- **Output Directory:** `.next` (default)
+- **Domain, External DNS & `www` Redirect:**
+  1. In Vercel → **Settings → Domains**, add `mathswithswapnil.com` and `www.mathswithswapnil.com`.
+  2. In your external DNS provider, create the exact `A` and `CNAME` records Vercel displays in **Domains** settings for both `mathswithswapnil.com` and `www.mathswithswapnil.com`, then verify both domains resolve to Vercel.
+  3. Set `www.mathswithswapnil.com` to **Redirect to `mathswithswapnil.com`** so cookies and CORS always match `CORS_ORIGIN`.
 
 ### Production Environment Variables
 ```env
 NEXT_PUBLIC_API_URL=https://api.mathswithswapnil.com
 NEXT_PUBLIC_RAZORPAY_KEY_ID=rzp_live_...
 ```
+
+### Can the Backend Also Run on Vercel? (Important Note)
+- **Not directly as-is:** `dev-backend` (`backend/src/server.ts`) is a persistent Node.js server (`node dist/server.js`) that maintains a **live Discord.js WebSocket connection** (`startDiscordBot()`), which cannot stay connected across stateless Vercel Serverless Function invocations (the bot would disconnect after responses and miss Discord replies).
+- **Recommended Production Split:**
+  - **Frontend (`dev-frontend`):** Deploy on **Vercel** (`Root Directory: frontend`).
+  - **Backend (`dev-backend`):** Deploy on a persistent Node host (**Render paid instance**, **Railway**, **Fly.io**, or a VPS), point `api.mathswithswapnil.com` via `CNAME` to the host's target, and complete custom-domain verification + TLS certificate issuance in the host dashboard:
+    - **Render:** **Settings → Custom Domains → Add Custom Domain** (`api.mathswithswapnil.com`) → add the `CNAME` → click **Verify** and wait for Render to issue the managed TLS certificate.
+    - **Railway:** **Service → Settings → Networking → Custom Domain** → add `api.mathswithswapnil.com` → add the `CNAME` shown until Railway marks the TLS certificate active.
+    - **Fly.io:** Run `fly certs add api.mathswithswapnil.com` → add the `CNAME` / `AAAA` records → verify with `fly certs show api.mathswithswapnil.com` until the certificate is issued.
 
 ---
 
@@ -133,7 +148,7 @@ NEXT_PUBLIC_RAZORPAY_KEY_ID=rzp_live_...
    - Reset `DISCORD_BOT_TOKEN` before production and ensure **Message Content Intent** remains ON.
    - If hosting the backend on Render's free tier, add a free **UptimeRobot** HTTP monitor pinging `https://api.mathswithswapnil.com/api/health` every **5 minutes** so the server stays awake and the Discord bot receives thread replies immediately.
 4. **Brevo SMTP (Requires Unblocked Port 587)**
-   - Generate a fresh SMTP key for production. Optionally verify your `mathswithswapnil.com` domain in Brevo so `MAIL_FROM` can use `no-reply@mathswithswapnil.com`.
+   - Generate a fresh SMTP key for production, and create/verify the exact sender address configured in `MAIL_FROM` under Brevo **Senders** (full domain authentication is optional once that sender address is verified; if you verify `mathswithswapnil.com`, you can use `no-reply@mathswithswapnil.com`).
    - **Important:** Render's free web services block outbound SMTP port `587` (an uptime monitor does not lift this restriction). Use a paid Render instance (or a host that allows outbound SMTP), or switch `mailer.ts` to Brevo's HTTPS API (`https://api.brevo.com/v3/smtp/email` over port `443`) before running on a free tier.
 5. **Test Account Cleanup (Optional)**
    - Remove the local test user `discordtest@mathswithswapnil.com` from Neon `profiles` if using the same database in production.

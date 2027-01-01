@@ -56,7 +56,13 @@ export function LoginPortal({ returnTo }: { returnTo?: string }) {
     authApi
       .me()
       .then((res) => {
-        if (!cancelled) setUser(res.user);
+        if (cancelled) return;
+        setUser(res.user);
+        const safeTarget = getSafeReturnTo(returnTo);
+        if (safeTarget) {
+          router.push(safeTarget);
+          router.refresh();
+        }
       })
       .catch(() => {
         // Not signed in or backend offline

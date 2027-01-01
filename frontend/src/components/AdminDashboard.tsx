@@ -2,7 +2,7 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, ArrowUpRight, BookOpen, Eye, EyeOff, LayoutDashboard, Lock, LogOut, Mail, MessageSquare, Trash2, Upload, Users } from 'lucide-react';
 import { AnimatedThemeToggler } from '@/components/ui/animated-theme-toggler';
 import { CourseChatPanel } from '@/components/ui/CourseChatPanel';
@@ -90,11 +90,14 @@ export function AdminDashboard() {
   const [draftsBySlug, setDraftsBySlug] = useState<Record<string, string>>({});
   const [replyError, setReplyError] = useState('');
   const [signOutError, setSignOutError] = useState('');
-  const [uploadingSlug, setUploadingSlug] = useState<string | null>(null);
+  const [uploadingSlugs, setUploadingSlugs] = useState<Record<string, boolean>>({});
   const [uploadStatusBySlug, setUploadStatusBySlug] = useState<Record<string, { ok: boolean; text: string }>>({});
   const [noteTitleBySlug, setNoteTitleBySlug] = useState<Record<string, string>>({});
   const [notesBySlug, setNotesBySlug] = useState<Record<string, CourseNoteItem[]>>({});
   const [deletingNoteId, setDeletingNoteId] = useState<string | null>(null);
+  const notesMutationVersionRef = useRef(0);
+  const msgMutationVersionRef = useRef<Record<string, number>>({});
+  const sessionGenRef = useRef(0);
 
   // Student manual grant & CSV migration state
   const [grantEmail, setGrantEmail] = useState('');
@@ -111,7 +114,9 @@ export function AdminDashboard() {
   const [importingCsv, setImportingCsv] = useState(false);
 
   const [enrolledStudents, setEnrolledStudents] = useState<AdminEnrollmentItem[]>([]);
+  const [rosterSlug, setRosterSlug] = useState('');
   const [studentsLoading, setStudentsLoading] = useState(false);
+  const [studentsActionError, setStudentsActionError] = useState('');
   const [studentSearch, setStudentSearch] = useState('');
   const [editingEmail, setEditingEmail] = useState<string | null>(null);
   const [editingDate, setEditingDate] = useState('');
@@ -120,6 +125,8 @@ export function AdminDashboard() {
 
   // Overview analytics state
   const [analytics, setAnalytics] = useState<AdminAnalyticsResponse | null>(null);
+  const [analyticsError, setAnalyticsError] = useState(false);
+  const [analyticsRetryKey, setAnalyticsRetryKey] = useState(0);
   const [analyticsDays, setAnalyticsDays] = useState<7 | 14 | 30>(30);
   const [chartMetric, setChartMetric] = useState<'enrollments' | 'revenue'>('enrollments');
   const [selectedChartDate, setSelectedChartDate] = useState<string | null>(null);
@@ -179,10 +186,11 @@ export function AdminDashboard() {
       .catch(() => {
         // Keep current courses if backend is temporarily unreachable
       });
+    const initialNotesVer = notesMutationVersionRef.current;
     notesApi
       .list()
       .then((res) => {
-        if (cancelled) return;
+        if (cancelled || initialNotesVer !== notesMutationVersionRef.current) return;
         const grouped: Record<string, CourseNoteItem[]> = {};
         for (const n of res.notes ?? []) {
           const key = n.courseSlug.toLowerCase();
@@ -212,22 +220,27 @@ export function AdminDashboard() {
     }
 
     const slug = selectedCourse.slug;
-    Promise.all([messagesApi.counts(), messagesApi.list(slug)])
-      .then(([countsRes, threadRes]) => {
-        if (cancelled) return;
-        setCountsBySlug(countsRes.countsBySlug ?? {});
-        const mapped: CourseMessage[] = (threadRes.messages ?? []).map((m) => ({
-          id: m.id,
-          sender: m.sender,
-          senderName: m.senderName,
-          lessonTitle: m.lessonTitle,
-          text: m.text,
-          sentAt: new Date(m.sentAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        }));
-        setLoadedThread({ slug, list: mapped });
-      })
-      .catch(() => {
-        if (!cancelled) setLoadedThread({ slug, list: [] });
+    const startMutVer = msgMutationVersionRef.current[slug] ?? 0;
+    Promise.allSettled([messagesApi.counts(), messagesApi.list(slug)])
+      .then(([countsResult, threadResult]) => {
+        if (cancelled || (msgMutationVersionRef.current[slug] ?? 0) !== startMutVer) return;
+        if (countsResult.status === 'fulfilled') {
+          setCountsBySlug(countsResult.value.countsBySlug ?? {});
+        }
+        if (threadResult.status === 'fulfilled') {
+          const mapped: CourseMessage[] = (threadResult.value.messages ?? []).map((m) => ({
+            id: m.id,
+            sender: m.sender,
+            senderName: m.senderName,
+            lessonTitle: m.lessonTitle,
+            text: m.text,
+            sentAt: new Date(m.sentAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+          }));
+          setLoadedThread({ slug, list: mapped });
+          setReplyError('');
+        } else {
+          setReplyError('Unable to load course messages right now.');
+        }
       });
 
     return () => {
@@ -269,7 +282,8 @@ export function AdminDashboard() {
 
   async function handleUploadCoursePdf(courseSlug: string, courseName: string, file: File | null) {
     if (!file) return;
-    setUploadingSlug(courseSlug);
+    notesMutationVersionRef.current += 1;
+    setUploadingSlugs((prev) => ({ ...prev, [courseSlug]: true }));
     setUploadStatusBySlug((prev) => ({
       ...prev,
       [courseSlug]: { ok: true, text: 'Uploading PDF to Drive...' }
@@ -283,6 +297,7 @@ export function AdminDashboard() {
         title,
         file
       });
+      notesMutationVersionRef.current += 1;
       setNoteTitleBySlug((prev) => ({ ...prev, [courseSlug]: '' }));
       setNotesBySlug((prev) => {
         const key = courseSlug.toLowerCase();
@@ -302,14 +317,16 @@ export function AdminDashboard() {
         }
       }));
     } finally {
-      setUploadingSlug(null);
+      setUploadingSlugs((prev) => ({ ...prev, [courseSlug]: false }));
     }
   }
 
   async function handleDeleteCoursePdf(courseSlug: string, note: CourseNoteItem) {
     setDeletingNoteId(note.id);
+    notesMutationVersionRef.current += 1;
     try {
       await notesApi.delete(note.id);
+      notesMutationVersionRef.current += 1;
       setNotesBySlug((prev) => {
         const key = courseSlug.toLowerCase();
         return {
@@ -335,40 +352,67 @@ export function AdminDashboard() {
   }
 
   const effectiveGrantSlug = grantCourseSlug || selectedCourse?.slug || adminCourses[0]?.slug || '';
+  const activeGrantSlugRef = useRef(effectiveGrantSlug);
+  const latestRosterReqRef = useRef(0);
+  useEffect(() => {
+    activeGrantSlugRef.current = effectiveGrantSlug;
+    setEditingEmail(null);
+    setEditingDate('');
+    setStudentsActionError('');
+  }, [effectiveGrantSlug]);
 
-  async function refreshStudents(slug: string) {
-    if (!unlocked || !slug) return;
-    setStudentsLoading(true);
-    try {
-      const res = await adminEnrollmentsApi.list(slug);
-      setEnrolledStudents(res.enrollments ?? []);
-    } catch {
-      setEnrolledStudents([]);
-    } finally {
-      setStudentsLoading(false);
-    }
-  }
+  const refreshStudents = useCallback(
+    async (slug: string) => {
+      if (!unlocked || !slug) return;
+      const reqId = ++latestRosterReqRef.current;
+      setStudentsLoading(true);
+      try {
+        const res = await adminEnrollmentsApi.list(slug);
+        if (reqId !== latestRosterReqRef.current || activeGrantSlugRef.current !== slug) return;
+        setEnrolledStudents(res.enrollments ?? []);
+        setRosterSlug(slug);
+      } catch {
+        if (reqId === latestRosterReqRef.current && activeGrantSlugRef.current === slug) {
+          setEnrolledStudents([]);
+          setRosterSlug('');
+        }
+      } finally {
+        if (reqId === latestRosterReqRef.current) {
+          setStudentsLoading(false);
+        }
+      }
+    },
+    [unlocked]
+  );
 
   useEffect(() => {
     if (tab !== 'students' || !unlocked || !effectiveGrantSlug) return;
     void refreshStudents(effectiveGrantSlug);
-  }, [tab, unlocked, effectiveGrantSlug]);
+  }, [tab, unlocked, effectiveGrantSlug, refreshStudents]);
 
   useEffect(() => {
     if (tab !== 'overview' || !unlocked) return;
     let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) setAnalyticsError(false);
+    });
     adminEnrollmentsApi
       .analytics(analyticsDays)
       .then((res) => {
-        if (!cancelled) setAnalytics(res);
+        if (!cancelled) {
+          setAnalytics(res);
+          setAnalyticsError(false);
+        }
       })
       .catch(() => {
-        if (!cancelled) setAnalytics(null);
+        if (!cancelled) {
+          setAnalyticsError(true);
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [tab, unlocked, analyticsDays]);
+  }, [tab, unlocked, analyticsDays, analyticsRetryKey]);
 
   async function handleGrantSubmit(e: FormEvent) {
     e.preventDefault();
@@ -432,9 +476,14 @@ export function AdminDashboard() {
   async function handleRevokeStudent(email: string) {
     if (!effectiveGrantSlug || revokingEmail) return;
     setRevokingEmail(email);
+    setStudentsActionError('');
     try {
       await adminEnrollmentsApi.revoke({ email, courseSlug: effectiveGrantSlug });
       await refreshStudents(effectiveGrantSlug);
+    } catch (err) {
+      setStudentsActionError(
+        err instanceof ApiError ? err.message : 'Unable to revoke student access.'
+      );
     } finally {
       setRevokingEmail(null);
     }
@@ -443,6 +492,7 @@ export function AdminDashboard() {
   async function handleExtendStudent(st: AdminEnrollmentItem, addDays: number) {
     if (!effectiveGrantSlug || updatingEmail) return;
     setUpdatingEmail(st.email);
+    setStudentsActionError('');
     try {
       const baseMs =
         st.active && st.currentPeriodEnd
@@ -456,6 +506,10 @@ export function AdminDashboard() {
         expiresAt: nextEnd.toISOString(),
       });
       await refreshStudents(effectiveGrantSlug);
+    } catch (err) {
+      setStudentsActionError(
+        err instanceof ApiError ? err.message : 'Unable to extend student access.'
+      );
     } finally {
       setUpdatingEmail(null);
     }
@@ -464,6 +518,7 @@ export function AdminDashboard() {
   async function handleSaveStudentDate(st: AdminEnrollmentItem) {
     if (!effectiveGrantSlug || !editingDate || updatingEmail) return;
     setUpdatingEmail(st.email);
+    setStudentsActionError('');
     try {
       await adminEnrollmentsApi.grant({
         email: st.email,
@@ -474,6 +529,10 @@ export function AdminDashboard() {
       setEditingEmail(null);
       setEditingDate('');
       await refreshStudents(effectiveGrantSlug);
+    } catch (err) {
+      setStudentsActionError(
+        err instanceof ApiError ? err.message : 'Unable to update expiry date.'
+      );
     } finally {
       setUpdatingEmail(null);
     }
@@ -484,6 +543,7 @@ export function AdminDashboard() {
     setSignOutError('');
     try {
       await authApi.logout();
+      sessionGenRef.current += 1;
       setAdminUser(null);
       setPassInput('');
     } catch {
@@ -492,8 +552,10 @@ export function AdminDashboard() {
   }
 
   async function verifyAdminSession(): Promise<boolean> {
+    const gen = sessionGenRef.current;
     try {
       const res = await authApi.me();
+      if (gen !== sessionGenRef.current) return false;
       if (res.user.role === 'admin') {
         setAdminUser(res.user);
         return true;
@@ -501,7 +563,9 @@ export function AdminDashboard() {
       setAdminUser(null);
       return false;
     } catch {
-      setAdminUser(null);
+      if (gen === sessionGenRef.current) {
+        setAdminUser(null);
+      }
       return false;
     }
   }
@@ -529,6 +593,8 @@ export function AdminDashboard() {
         text: m.text,
         sentAt: new Date(m.sentAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       };
+      msgMutationVersionRef.current[targetSlug] =
+        (msgMutationVersionRef.current[targetSlug] ?? 0) + 1;
       setReplyError('');
       setDraftsBySlug((prev) =>
         prev[targetSlug] === submittedText ? { ...prev, [targetSlug]: '' } : prev
@@ -556,6 +622,8 @@ export function AdminDashboard() {
     }
     try {
       const res = await messagesApi.edit(targetSlug, id, nextText);
+      msgMutationVersionRef.current[targetSlug] =
+        (msgMutationVersionRef.current[targetSlug] ?? 0) + 1;
       setReplyError('');
       if (selectedSlugRef.current === targetSlug) {
         setLoadedThread((prev) =>
@@ -585,6 +653,8 @@ export function AdminDashboard() {
     }
     try {
       await messagesApi.remove(targetSlug, id);
+      msgMutationVersionRef.current[targetSlug] =
+        (msgMutationVersionRef.current[targetSlug] ?? 0) + 1;
       setReplyError('');
       setCountsBySlug((prev) => ({
         ...prev,
@@ -704,6 +774,8 @@ export function AdminDashboard() {
           ) : null}
 
           <LoadingButton
+            type="submit"
+            variant="accent"
             onAction={submitUnlock}
             pendingLabel="Verifying…"
             successLabel="Unlocked"
@@ -995,10 +1067,20 @@ export function AdminDashboard() {
                               fill={isSelected ? 'var(--color-ink)' : 'var(--color-accent)'}
                               stroke="var(--color-surface-card)"
                               strokeWidth="1.5"
-                              className="cursor-pointer"
+                              tabIndex={0}
+                              role="button"
+                              aria-label={`Filter ${pt.date}: ${pt.enrollments} enrollments, ₹${pt.revenueInr}`}
+                              aria-pressed={isSelected}
+                              className="cursor-pointer focus:outline-none focus-visible:stroke-[var(--color-ink)] focus-visible:stroke-[3px]"
                               onClick={() =>
                                 setSelectedChartDate((prev) => (prev === pt.date ? null : pt.date))
                               }
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  setSelectedChartDate((prev) => (prev === pt.date ? null : pt.date));
+                                }
+                              }}
                             >
                               <title>
                                 {pt.date}: {pt.enrollments} enrollments · ₹{pt.revenueInr}
@@ -1013,6 +1095,19 @@ export function AdminDashboard() {
                       <span>{points[Math.floor(points.length / 2)]?.date}</span>
                       <span>{points[points.length - 1]?.date}</span>
                     </div>
+                  </div>
+                ) : analyticsError ? (
+                  <div className="py-10 text-center">
+                    <p className="text-xs font-medium text-red-500" role="alert">
+                      Unable to load analytics right now.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setAnalyticsRetryKey((k) => k + 1)}
+                      className="button button-outline mt-3 !min-h-0 !px-3 !py-1.5 text-xs"
+                    >
+                      Retry
+                    </button>
                   </div>
                 ) : (
                   <p className="py-10 text-center text-xs text-[var(--color-muted)]">
@@ -1115,7 +1210,7 @@ export function AdminDashboard() {
               const raw = backendCourses.find((c) => c.slug === s.slug);
               const count = raw?.lessonsCount ?? s.modules.length;
               const uploadState = uploadStatusBySlug[s.slug];
-              const isUploading = uploadingSlug === s.slug;
+              const isUploading = Boolean(uploadingSlugs[s.slug]);
               return (
                 <div key={s.slug} className="adm-item-card flex flex-col gap-3">
                   <Link href={`/courses/${s.slug}`} className="flex flex-col gap-1.5">
@@ -1349,6 +1444,11 @@ export function AdminDashboard() {
                   </button>
                 </div>
               </div>
+              {studentsActionError ? (
+                <p className="text-xs font-medium text-red-500" role="alert">
+                  {studentsActionError}
+                </p>
+              ) : null}
               {studentsLoading ? (
                 <p className="text-xs text-[var(--color-muted)]">Loading students...</p>
               ) : enrolledStudents.length === 0 ? (
@@ -1377,7 +1477,10 @@ export function AdminDashboard() {
                         })
                         .map((st) => {
                           const isEditing = editingEmail === st.email;
-                          const isBusy = updatingEmail === st.email || revokingEmail === st.email;
+                          const isBusy =
+                            rosterSlug !== effectiveGrantSlug ||
+                            updatingEmail === st.email ||
+                            revokingEmail === st.email;
                           return (
                             <tr key={st.id} className="border-b border-[var(--color-rule)]/60">
                               <td className="py-2 pr-4 font-medium text-[var(--color-ink)]">{st.fullName}</td>
@@ -1416,7 +1519,12 @@ export function AdminDashboard() {
                                     </button>
                                   </div>
                                 ) : st.currentPeriodEnd ? (
-                                  new Date(st.currentPeriodEnd).toLocaleDateString()
+                                  `${new Date(st.currentPeriodEnd).toLocaleDateString('en-GB', {
+                                    timeZone: 'UTC',
+                                    day: '2-digit',
+                                    month: 'short',
+                                    year: 'numeric',
+                                  })} UTC`
                                 ) : (
                                   '—'
                                 )}

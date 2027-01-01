@@ -58,11 +58,18 @@ export function CourseChatPanel({
   const scrollWrapRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const sendBtnRef = useRef<HTMLButtonElement>(null);
+  const composerInputRef = useRef<HTMLInputElement>(null);
+  const editBtnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const lastCountRef = useRef(0);
 
   const [showEmojis, setShowEmojis] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const editingIdRef = useRef<string | null>(null);
   const [editDraft, setEditDraft] = useState('');
+
+  useEffect(() => {
+    editingIdRef.current = editingId;
+  }, [editingId]);
 
   useEffect(() => {
     const scrollToBottom = (smooth: boolean) => {
@@ -109,8 +116,16 @@ export function CourseChatPanel({
   }
 
   function startEdit(msg: CourseMessage) {
+    editingIdRef.current = msg.id;
     setEditingId(msg.id);
     setEditDraft(msg.text);
+  }
+
+  function cancelEdit(id: string) {
+    editingIdRef.current = null;
+    setEditingId(null);
+    setEditDraft('');
+    requestAnimationFrame(() => editBtnRefs.current[id]?.focus());
   }
 
   async function commitEdit(id: string) {
@@ -119,8 +134,12 @@ export function CourseChatPanel({
       const ok = await onEditMessage(id, trimmed);
       if (ok === false) return;
     }
-    setEditingId(null);
-    setEditDraft('');
+    if (editingIdRef.current === id) {
+      editingIdRef.current = null;
+      setEditingId(null);
+      setEditDraft('');
+      requestAnimationFrame(() => editBtnRefs.current[id]?.focus());
+    }
   }
 
   return (
@@ -165,6 +184,9 @@ export function CourseChatPanel({
           <ScrollArea className="h-full">
             <div
               ref={listRef}
+              role="log"
+              aria-live="polite"
+              aria-label={title}
               className="flex min-h-full flex-col justify-end space-y-3 p-3 pb-5 sm:p-4 sm:pb-6"
             >
               {loading ? (
@@ -233,7 +255,7 @@ export function CourseChatPanel({
                                     e.preventDefault();
                                     commitEdit(msg.id);
                                   } else if (e.key === 'Escape') {
-                                    setEditingId(null);
+                                    cancelEdit(msg.id);
                                   }
                                 }}
                                 aria-label="Edit message"
@@ -251,7 +273,7 @@ export function CourseChatPanel({
                               <button
                                 type="button"
                                 aria-label="Cancel edit"
-                                onClick={() => setEditingId(null)}
+                                onClick={() => cancelEdit(msg.id)}
                                 className="rounded-md bg-white/15 p-1.5 text-white hover:bg-white/25"
                               >
                                 <X className="h-3.5 w-3.5" />
@@ -266,6 +288,9 @@ export function CourseChatPanel({
                           <div className="flex items-center gap-1 px-1">
                             {onEditMessage ? (
                               <button
+                                ref={(el) => {
+                                  editBtnRefs.current[msg.id] = el;
+                                }}
                                 type="button"
                                 onClick={() => startEdit(msg)}
                                 aria-label="Edit message"
@@ -313,6 +338,7 @@ export function CourseChatPanel({
                 onClick={() => {
                   onInputChange(`${inputValue}${emoji}`);
                   setShowEmojis(false);
+                  requestAnimationFrame(() => composerInputRef.current?.focus());
                 }}
                 className="flex h-9 items-center justify-center rounded-lg text-lg transition-colors hover:bg-[var(--color-paper-2)]"
                 aria-label={`Insert ${emoji}`}
@@ -342,6 +368,7 @@ export function CourseChatPanel({
           </button>
 
           <input
+            ref={composerInputRef}
             type="text"
             placeholder={placeholder}
             value={inputValue}

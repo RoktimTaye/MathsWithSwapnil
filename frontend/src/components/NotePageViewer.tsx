@@ -251,11 +251,11 @@ export function NotePageViewer({ noteId }: { noteId: string }) {
           <ChevronLeft size={22} aria-hidden="true" />
         </button>
 
-        <div className="flex w-full justify-center overflow-auto">
+        <div className="flex w-full overflow-auto">
           {imgLoading && !imgError ? (
-            <div className="h-[68vh] w-full max-w-2xl animate-pulse motion-reduce:animate-none rounded-lg bg-black/5 dark:bg-white/5" />
+            <div className="mx-auto h-[68vh] w-full max-w-2xl animate-pulse motion-reduce:animate-none rounded-lg bg-black/5 dark:bg-white/5" />
           ) : imgError ? (
-            <div className="py-16 text-center">
+            <div className="mx-auto py-16 text-center">
               <p className="text-sm font-medium text-red-500" role="alert">{imgError}</p>
               <button
                 type="button"
@@ -273,7 +273,7 @@ export function NotePageViewer({ noteId }: { noteId: string }) {
               alt={`${note.title}, page ${page} of ${totalPages}`}
               draggable={false}
               style={{ width: `calc(min(92vw, 820px) * ${zoom / 100})`, maxWidth: 'none' }}
-              className="h-auto shrink-0 rounded-sm shadow-[0_8px_30px_rgba(0,0,0,0.08)] transition-[width] duration-150 ease-out motion-reduce:transition-none dark:shadow-[0_12px_36px_rgba(0,0,0,0.45)]"
+              className="mx-auto h-auto shrink-0 rounded-sm shadow-[0_8px_30px_rgba(0,0,0,0.08)] transition-[width] duration-150 ease-out motion-reduce:transition-none dark:shadow-[0_12px_36px_rgba(0,0,0,0.45)]"
             />
           ) : null}
         </div>

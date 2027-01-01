@@ -90,7 +90,7 @@ export function ReceiptPrinter({
   );
   const [phase, setPhase] = useState("idle" as Phase);
   const [pressed, setPressed] = useState(false);
-  const [soundOff, setSoundOff] = useState(false);
+  const [soundOff, setSoundOff] = useState(() => isMuted());
   const order = useRef(426);
   const nextId = useRef(0);
   const feeding = useRef(null as null | { stop: () => void });
@@ -241,7 +241,7 @@ export function ReceiptPrinter({
   };
 
   const total = items.reduce((t, i) => t + i.qty * i.price, 0);
-  const tax = Math.round(total * taxRate);
+  const tax = Math.round(total * taxRate * 100) / 100;
   const paper = {
     store,
     address,
@@ -740,6 +740,7 @@ let audio: AudioContext | null = null;
 const ac = () => (audio ??= new AudioContext());
 let master: GainNode | null = null;
 let muted = false;
+const isMuted = () => muted;
 const globalOut = () => {
   const c = ac();
   if (!master) {

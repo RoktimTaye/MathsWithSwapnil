@@ -306,12 +306,24 @@ export const AuthComponent = ({
   const confirmPasswordId = `${formId}-confirm-password`;
 
   const otpRefs = useRef<Array<HTMLInputElement | null>>([]);
+  const forgotSeqRef = useRef(0);
+  const verifySeqRef = useRef(0);
+  const modeRef = useRef(mode);
+  const emailRef = useRef("");
   const confettiRef = useRef<ConfettiRef>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const submittingRef = useRef(false);
   const trimmedEmail = email.trim();
   const isEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail);
+
+  useEffect(() => {
+    modeRef.current = mode;
+  }, [mode]);
+
+  useEffect(() => {
+    emailRef.current = trimmedEmail;
+  }, [trimmedEmail]);
 
   useEffect(() => {
     if (modalStatus !== "closed") {
@@ -368,6 +380,9 @@ export const AuthComponent = ({
 
   const switchMode = (nextMode: "signin" | "signup" | "reset-otp" | "reset-password") => {
     if (modalStatus === "loading") return;
+    forgotSeqRef.current += 1;
+    verifySeqRef.current += 1;
+    setSendingOtp(false);
     setMode(nextMode);
     setOtp("");
     setOtpDigits(["", "", "", "", "", ""]);
@@ -393,6 +408,8 @@ export const AuthComponent = ({
   const verifyOtpCode = useCallback(
     async (code: string) => {
       if (otpStatus === "verifying" || !/^\d{6}$/.test(code)) return;
+      const targetEmail = trimmedEmail;
+      const seq = ++verifySeqRef.current;
       if (!onVerifyResetOtp) {
         setOtp(code);
         setMode("reset-password");
@@ -401,7 +418,14 @@ export const AuthComponent = ({
       setOtpStatus("verifying");
       setOtpError("");
       try {
-        await onVerifyResetOtp({ email: trimmedEmail, otp: code });
+        await onVerifyResetOtp({ email: targetEmail, otp: code });
+        if (
+          verifySeqRef.current !== seq ||
+          modeRef.current !== "reset-otp" ||
+          emailRef.current !== targetEmail
+        ) {
+          return;
+        }
         setOtp(code);
         setOtpStatus("idle");
         setPassword("");
@@ -409,6 +433,13 @@ export const AuthComponent = ({
         setInlineError("");
         setMode("reset-password");
       } catch (err) {
+        if (
+          verifySeqRef.current !== seq ||
+          modeRef.current !== "reset-otp" ||
+          emailRef.current !== targetEmail
+        ) {
+          return;
+        }
         setOtpStatus("error");
         setOtpError(
           err instanceof Error ? err.message : "Incorrect code, please try again"
@@ -429,25 +460,9 @@ export const AuthComponent = ({
       return;
     }
 
-    if (cleaned.length > 1) {
-      const chars = cleaned.slice(0, 6).split("");
-      const next = ["", "", "", "", "", ""];
-      chars.forEach((ch, idx) => {
-        next[idx] = ch;
-      });
-      setOtpDigits(next);
-      setOtpStatus("idle");
-      setOtpError("");
-      const focusIdx = Math.min(chars.length - 1, 5);
-      otpRefs.current[focusIdx]?.focus();
-      if (chars.length === 6) {
-        void verifyOtpCode(next.join(""));
-      }
-      return;
-    }
-
+    const digit = cleaned.slice(-1);
     const next = [...otpDigits];
-    next[index] = cleaned;
+    next[index] = digit;
     setOtpDigits(next);
     setOtpStatus("idle");
     setOtpError("");
@@ -493,19 +508,49 @@ export const AuthComponent = ({
   const handleForgotClick = async () => {
     if (modalStatus !== "closed" || sendingOtp) return;
     setInlineError("");
+    setOtpError("");
     if (onForgotPassword) {
       if (!isEmailValid) {
         setInlineError("Enter your email address first to reset your password.");
         return;
       }
+      const targetEmail = trimmedEmail;
+      const startMode = mode;
+      const seq = ++forgotSeqRef.current;
+      verifySeqRef.current += 1;
       setSendingOtp(true);
       try {
-        await onForgotPassword(trimmedEmail);
+        let timerId: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+          onForgotPassword(targetEmail),
+          new Promise<never>((_, reject) => {
+            timerId = setTimeout(
+              () => reject(new Error("Request timed out. Please try again.")),
+              15000
+            );
+          }),
+        ]).finally(() => {
+          if (timerId) clearTimeout(timerId);
+        });
+        const modeMatches =
+          modeRef.current === startMode ||
+          (startMode === "reset-otp" && modeRef.current === "reset-password");
+        if (
+          forgotSeqRef.current !== seq ||
+          !modeMatches ||
+          emailRef.current !== targetEmail
+        ) {
+          return;
+        }
         setMode("reset-otp");
         setOtp("");
         setOtpDigits(["", "", "", "", "", ""]);
         setOtpStatus("idle");
-        setOtpError("");
+        setOtpError(
+          modeRef.current === "reset-password"
+            ? "A new code was sent. Please enter the latest 6-digit code."
+            : ""
+        );
         setOtpSecondsLeft(15 * 60);
         setPassword("");
         setConfirmPassword("");
@@ -513,9 +558,23 @@ export const AuthComponent = ({
           otpRefs.current[0]?.focus();
         });
       } catch (err) {
-        setInlineError(err instanceof Error ? err.message : "Unable to send reset OTP right now.");
+        if (
+          forgotSeqRef.current !== seq ||
+          modeRef.current !== startMode ||
+          emailRef.current !== targetEmail
+        ) {
+          return;
+        }
+        const msg = err instanceof Error ? err.message : "Unable to send reset OTP right now.";
+        if (startMode === "reset-otp") {
+          setOtpError(msg);
+        } else {
+          setInlineError(msg);
+        }
       } finally {
-        setSendingOtp(false);
+        if (forgotSeqRef.current === seq) {
+          setSendingOtp(false);
+        }
       }
       return;
     }
@@ -896,7 +955,10 @@ export const AuthComponent = ({
                       autoComplete="off"
                       placeholder="Your full name"
                       value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
+                      onChange={(e) => {
+                        setFullName(e.target.value);
+                        if (inlineError) setInlineError("");
+                      }}
                       className="h-10 w-0 flex-grow bg-transparent pr-4 text-sm text-foreground placeholder:text-foreground/50"
                       required
                     />
@@ -925,7 +987,10 @@ export const AuthComponent = ({
                     autoComplete="off"
                     placeholder="student@example.com"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (inlineError) setInlineError("");
+                    }}
                     className="h-10 w-0 flex-grow bg-transparent pr-4 text-sm text-foreground placeholder:text-foreground/50"
                     required
                   />
@@ -965,7 +1030,10 @@ export const AuthComponent = ({
                     autoComplete="new-password"
                     placeholder={mode === "signin" ? "Enter your password" : "At least 8 characters"}
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (inlineError) setInlineError("");
+                    }}
                     className="h-10 w-0 flex-grow bg-transparent text-sm text-foreground placeholder:text-foreground/50"
                     required
                   />
@@ -1006,7 +1074,10 @@ export const AuthComponent = ({
                       autoComplete="new-password"
                       placeholder="Confirm password"
                       value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      onChange={(e) => {
+                        setConfirmPassword(e.target.value);
+                        if (inlineError) setInlineError("");
+                      }}
                       className="h-10 w-0 flex-grow bg-transparent text-sm text-foreground placeholder:text-foreground/50"
                       required
                     />
@@ -1031,6 +1102,8 @@ export const AuthComponent = ({
 
             <div className="pt-1">
               <LoadingButton
+                type="submit"
+                variant="accent"
                 onAction={submitAuth}
                 pendingLabel={
                   mode === "signin"

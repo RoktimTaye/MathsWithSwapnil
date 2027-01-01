@@ -26,7 +26,14 @@ function decodeHtmlEntities(text: string): string {
     .replace(/&gt;/gi, '>')
     .replace(/&quot;/gi, '"')
     .replace(/&#39;/gi, "'")
-    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)));
+    .replace(/&#(\d+);/g, (match, code) => {
+      const cp = Number(code);
+      return Number.isInteger(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : match;
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (match, hex) => {
+      const cp = parseInt(hex, 16);
+      return Number.isInteger(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : match;
+    });
 }
 
 const ALLOWED_YT_HOSTS = new Set([
@@ -209,6 +216,8 @@ export function CoursePlayer({
   const [msgInput, setMsgInput] = useState('');
   const [msgError, setMsgError] = useState('');
   const [messages, setMessages] = useState<CourseMessage[]>([]);
+  const msgVersionRef = useRef(0);
+  const latestMsgFetchSeqRef = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -271,25 +280,6 @@ export function CoursePlayer({
 
   useEffect(() => {
     let cancelled = false;
-    notesApi
-      .list()
-      .then((res) => {
-        if (cancelled) return;
-        const matched = (res.notes ?? []).filter(
-          (n) => n.courseSlug.toLowerCase() === subject.slug.toLowerCase()
-        );
-        setCourseNotes(matched);
-      })
-      .catch(() => {
-        if (!cancelled) setCourseNotes([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [subject.slug, subRetryKey]);
-
-  useEffect(() => {
-    let cancelled = false;
     if (!subscription?.active) {
       Promise.resolve().then(() => {
         if (!cancelled) setMessages([]);
@@ -300,10 +290,18 @@ export function CoursePlayer({
     }
 
     const fetchMessages = () => {
+      const startVersion = msgVersionRef.current;
+      const reqSeq = ++latestMsgFetchSeqRef.current;
       messagesApi
         .list(subject.slug)
         .then((res) => {
-          if (cancelled) return;
+          if (
+            cancelled ||
+            reqSeq !== latestMsgFetchSeqRef.current ||
+            startVersion !== msgVersionRef.current
+          ) {
+            return;
+          }
           setMessages(
             (res.messages ?? []).map((m) => ({
               id: m.id,
@@ -317,7 +315,9 @@ export function CoursePlayer({
           setMsgError('');
         })
         .catch(() => {
-          if (!cancelled) setMsgError('Unable to load course messages right now.');
+          if (!cancelled && reqSeq === latestMsgFetchSeqRef.current) {
+            setMsgError('Unable to load course messages right now.');
+          }
         });
     };
 
@@ -527,29 +527,34 @@ export function CoursePlayer({
   const scoreCount = quizQuestions.filter((q) => answers[q.id] === q.correctIndex).length;
 
   async function sendStudentMessage() {
-    const text = msgInput.trim();
+    const submitted = msgInput;
+    const text = submitted.trim();
     if (!text) return;
 
+    setMsgInput('');
     try {
       const res = await messagesApi.send(subject.slug, {
         content: text,
         lessonTitle: activeLesson?.title
       });
       const m = res.message;
+      const nextItem: CourseMessage = {
+        id: m.id,
+        sender: m.sender,
+        senderName: m.senderName,
+        lessonTitle: m.lessonTitle,
+        text: m.text,
+        sentAt: new Date(m.sentAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      };
+      msgVersionRef.current += 1;
       setMsgError('');
-      setMsgInput('');
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: m.id,
-          sender: m.sender,
-          senderName: m.senderName,
-          lessonTitle: m.lessonTitle,
-          text: m.text,
-          sentAt: new Date(m.sentAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        }
-      ]);
+      setMessages((prev) =>
+        prev.some((item) => item.id === m.id)
+          ? prev.map((item) => (item.id === m.id ? nextItem : item))
+          : [...prev, nextItem]
+      );
     } catch (err) {
+      setMsgInput((curr) => (curr === '' ? submitted : curr));
       setMsgError(err instanceof ApiError ? err.message : 'Unable to send message right now.');
       throw err;
     }
@@ -558,6 +563,7 @@ export function CoursePlayer({
   async function handleEditStudentMessage(id: string, nextText: string): Promise<boolean> {
     try {
       const res = await messagesApi.edit(subject.slug, id, nextText);
+      msgVersionRef.current += 1;
       setMsgError('');
       setMessages((prev) =>
         prev.map((m) => (m.id === id ? { ...m, text: res.message.text, edited: true } : m))
@@ -572,6 +578,7 @@ export function CoursePlayer({
   async function handleDeleteStudentMessage(id: string) {
     try {
       await messagesApi.remove(subject.slug, id);
+      msgVersionRef.current += 1;
       setMsgError('');
       setMessages((prev) => prev.filter((m) => m.id !== id));
     } catch (err) {
@@ -747,6 +754,24 @@ export function CoursePlayer({
                           allowFullScreen
                           style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0 }}
                         />
+                      );
+                    }
+                    if (lessonError) {
+                      return (
+                        <>
+                          <PlayCircle size={48} />
+                          <strong>{activeLesson?.title}</strong>
+                          <span role="alert" className="text-red-500">
+                            {lessonError}
+                          </span>
+                          <button
+                            type="button"
+                            className="button button-outline mt-2"
+                            onClick={() => setLessonRetryKey((k) => k + 1)}
+                          >
+                            Retry
+                          </button>
+                        </>
                       );
                     }
                     return (
@@ -950,11 +975,10 @@ export function CoursePlayer({
                   <div className="space-y-5">
                     {/* Top bar matching reference: Quiz / Score pills on left, Finish Quiz / Retake Quiz on right */}
                     <div className="flex flex-wrap items-center justify-between gap-3 pb-2">
-                      <div className="inline-flex items-center gap-1.5" role="tablist" aria-label="Quiz view">
+                      <div className="inline-flex items-center gap-1.5" role="group" aria-label="Quiz view">
                         <button
                           type="button"
-                          role="tab"
-                          aria-selected={quizView === 'quiz'}
+                          aria-pressed={quizView === 'quiz'}
                           onClick={() => setQuizView('quiz')}
                           className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-lms-green-border)] ${
                             quizView === 'quiz'
@@ -966,8 +990,7 @@ export function CoursePlayer({
                         </button>
                         <button
                           type="button"
-                          role="tab"
-                          aria-selected={quizView === 'score'}
+                          aria-pressed={quizView === 'score'}
                           onClick={() => setQuizView('score')}
                           className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-lms-green-border)] ${
                             quizView === 'score'

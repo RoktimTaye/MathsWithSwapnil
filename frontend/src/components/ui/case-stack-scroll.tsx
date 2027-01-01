@@ -151,10 +151,45 @@ export default function CaseStackScroll({
       place();
     });
     ro.observe(root);
-    gsap.ticker.add(tick);
+
+    let tickerActive = false;
+    const startTicker = () => {
+      if (tickerActive) return;
+      tickerActive = true;
+      gsap.ticker.add(tick);
+    };
+    const stopTicker = () => {
+      if (!tickerActive) return;
+      tickerActive = false;
+      gsap.ticker.remove(tick);
+    };
+
+    const io =
+      typeof IntersectionObserver !== "undefined"
+        ? new IntersectionObserver(
+            (entries) => {
+              const entry = entries[0];
+              if (entry?.isIntersecting) {
+                place();
+                startTicker();
+              } else {
+                stopTicker();
+              }
+            },
+            { threshold: 0 }
+          )
+        : null;
+
+    if (io) {
+      io.observe(root);
+    } else {
+      startTicker();
+    }
+
     return () => {
       ro.disconnect();
-      gsap.ticker.remove(tick);
+      io?.disconnect();
+      stopTicker();
     };
   }, [n, cards]);
 

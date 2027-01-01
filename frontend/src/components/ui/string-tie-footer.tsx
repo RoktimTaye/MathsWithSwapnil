@@ -893,8 +893,20 @@ export default function StringTieFooter({
   React.useEffect(() => {
     const el = letterRef.current
     if (!el) return
-    if (open) el.removeAttribute("inert")
-    else el.setAttribute("inert", "")
+    if (open) {
+      el.removeAttribute("inert")
+      if (topRef.current && document.activeElement === topRef.current) {
+        const focusable = el.querySelector<HTMLElement>(
+          'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+        ;(focusable ?? botRef.current)?.focus()
+      }
+    } else {
+      if (el.contains(document.activeElement)) {
+        botRef.current?.focus()
+      }
+      el.setAttribute("inert", "")
+    }
   }, [open])
 
   React.useEffect(() => {

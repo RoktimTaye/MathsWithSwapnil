@@ -6,7 +6,7 @@ import { Mail, Printer } from "lucide-react";
 import { LoaderThree } from "@/components/ui/loader";
 import { ReceiptPrinter } from "@/components/ui/receipt-printer";
 import { subjects } from "@/content/site";
-import { authApi } from "@/lib/api";
+import { ApiError, authApi } from "@/lib/api";
 import {
   buildReceiptMailto,
   clearLastReceipt,
@@ -19,6 +19,8 @@ export function ReceiptClient({ initialSlug }: { initialSlug?: string }) {
   const course = subjects.find((s) => s.slug === initialSlug) ?? subjects[0];
   const [receipt, setReceipt] = useState<PaymentReceiptData | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [verifyError, setVerifyError] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
   const [statusNote, setStatusNote] = useState("");
 
   useEffect(() => {
@@ -26,7 +28,10 @@ export function ReceiptClient({ initialSlug }: { initialSlug?: string }) {
     const saved = loadLastReceipt();
     if (!saved) {
       Promise.resolve().then(() => {
-        if (!cancelled) setLoaded(true);
+        if (!cancelled) {
+          setVerifyError(false);
+          setLoaded(true);
+        }
       });
       return () => {
         cancelled = true;
@@ -45,14 +50,24 @@ export function ReceiptClient({ initialSlug }: { initialSlug?: string }) {
         } else {
           setReceipt(saved);
         }
+        setVerifyError(false);
       })
-      .catch(() => {
+      .catch((err) => {
         if (cancelled) return;
-        if (saved.customerEmail) {
-          clearLastReceipt();
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+          if (saved.customerEmail) {
+            clearLastReceipt();
+            setReceipt(null);
+          } else {
+            setReceipt(saved);
+          }
+          setVerifyError(false);
+        } else if (saved.customerEmail) {
           setReceipt(null);
+          setVerifyError(true);
         } else {
           setReceipt(saved);
+          setVerifyError(false);
         }
       })
       .finally(() => {
@@ -62,7 +77,7 @@ export function ReceiptClient({ initialSlug }: { initialSlug?: string }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [retryKey]);
 
   function handlePrinterPrint() {
     if (!receipt) return;
@@ -78,6 +93,33 @@ export function ReceiptClient({ initialSlug }: { initialSlug?: string }) {
     return (
       <div className="flex min-h-[320px] items-center justify-center">
         <LoaderThree className="h-14 w-14" />
+      </div>
+    );
+  }
+
+  if (verifyError) {
+    return (
+      <div className="mx-auto max-w-lg py-16 text-center space-y-5">
+        <p className="text-sm font-medium text-[var(--color-accent)]">Razorpay receipt</p>
+        <h1 className="text-2xl font-semibold tracking-tight text-[var(--color-ink)]">
+          Unable to verify your session
+        </h1>
+        <p className="text-sm text-[var(--color-muted)]">
+          Your receipt is still saved, but we could not reach the server to verify your account.
+        </p>
+        <div className="pt-2">
+          <button
+            type="button"
+            className="button button-red"
+            onClick={() => {
+              setLoaded(false);
+              setVerifyError(false);
+              setRetryKey((k) => k + 1);
+            }}
+          >
+            Retry Verification
+          </button>
+        </div>
       </div>
     );
   }
