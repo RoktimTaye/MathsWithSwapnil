@@ -133,14 +133,8 @@ export async function handleAuthRoute(req, res, method, pathname) {
             .where(eq(profiles.email, parsed.data.email))
             .limit(1);
         const record = rows[0];
-        if (!record) {
-            sendJson(res, 404, {
-                error: 'No account found with this email. Please create an account first.',
-            });
-            return true;
-        }
-        if (!(await verifyPassword(parsed.data.password, record.passwordHash))) {
-            sendJson(res, 401, { error: 'Invalid password. Please try again.' });
+        if (!record || !(await verifyPassword(parsed.data.password, record.passwordHash))) {
+            sendJson(res, 401, { error: 'Invalid email or password.' });
             return true;
         }
         await db
@@ -183,8 +177,8 @@ export async function handleAuthRoute(req, res, method, pathname) {
             .limit(1);
         const user = rows[0];
         if (!user) {
-            sendJson(res, 404, {
-                error: 'No account found with this email. Please create an account first.',
+            sendJson(res, 200, {
+                message: 'If an account exists with this email, a 6-digit reset OTP has been sent.',
             });
             return true;
         }
@@ -205,7 +199,7 @@ export async function handleAuthRoute(req, res, method, pathname) {
             fullName: user.fullName,
         });
         sendJson(res, 200, {
-            message: 'A 6-digit reset OTP has been sent to your email.',
+            message: 'If an account exists with this email, a 6-digit reset OTP has been sent.',
         });
         return true;
     }
@@ -219,6 +213,12 @@ export async function handleAuthRoute(req, res, method, pathname) {
         if (!parsed.success) {
             sendJson(res, 400, { error: 'Incorrect code, please try again' });
             return true;
+        }
+        const emailLimit = checkRateLimit(`auth:verify-otp:email:${parsed.data.email}`, 5, 15 * 60 * 1000);
+        if (!emailLimit.allowed) {
+            throw new HttpError(429, 'Too many attempts. Please request a new code.', {
+                'Retry-After': String(emailLimit.retryAfterSec),
+            });
         }
         const db = getDb(false);
         const now = new Date();
@@ -246,15 +246,15 @@ export async function handleAuthRoute(req, res, method, pathname) {
         const lookupHash = 'otp' in parsed.data
             ? hashToken(`${parsed.data.email}:${parsed.data.otp}`)
             : hashToken(parsed.data.token);
-        const tokenRows = await db
-            .select({
+        const claimedRows = await db
+            .update(passwordResetTokens)
+            .set({ usedAt: now })
+            .where(and(eq(passwordResetTokens.tokenHash, lookupHash), isNull(passwordResetTokens.usedAt), gt(passwordResetTokens.expiresAt, now)))
+            .returning({
             id: passwordResetTokens.id,
             userId: passwordResetTokens.userId,
-        })
-            .from(passwordResetTokens)
-            .where(and(eq(passwordResetTokens.tokenHash, lookupHash), isNull(passwordResetTokens.usedAt), gt(passwordResetTokens.expiresAt, now)))
-            .limit(1);
-        const resetRow = tokenRows[0];
+        });
+        const resetRow = claimedRows[0];
         if (!resetRow) {
             sendJson(res, 400, { error: 'Invalid or expired OTP code' });
             return true;
@@ -264,10 +264,6 @@ export async function handleAuthRoute(req, res, method, pathname) {
             .update(profiles)
             .set({ passwordHash })
             .where(eq(profiles.id, resetRow.userId));
-        await db
-            .update(passwordResetTokens)
-            .set({ usedAt: now })
-            .where(eq(passwordResetTokens.id, resetRow.id));
         await db.delete(sessions).where(eq(sessions.userId, resetRow.userId));
         sendJson(res, 200, { ok: true });
         return true;
@@ -330,6 +326,7 @@ export async function handleAuthRoute(req, res, method, pathname) {
                     redirect_uri: oauth.redirectUri,
                     grant_type: 'authorization_code',
                 }),
+                signal: AbortSignal.timeout(10_000),
             });
             if (!tokenRes.ok) {
                 console.error('[auth:google] Token exchange failed with status', tokenRes.status);
@@ -344,6 +341,7 @@ export async function handleAuthRoute(req, res, method, pathname) {
             }
             const userInfoRes = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
                 headers: { Authorization: `Bearer ${accessToken}` },
+                signal: AbortSignal.timeout(10_000),
             });
             if (!userInfoRes.ok) {
                 console.error('[auth:google] Userinfo fetch failed with status', userInfoRes.status);

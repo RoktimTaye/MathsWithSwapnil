@@ -1,5 +1,5 @@
 import type http from 'node:http';
-import { and, desc, eq, gte } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb } from '../db/index.js';
 import { auditLog, enrollments, orders, profiles } from '../db/schema.js';
@@ -131,10 +131,29 @@ export async function handleAdminEnrollmentsRoute(
     const days = Number.isFinite(daysParam) && daysParam >= 7 && daysParam <= 90 ? Math.round(daysParam) : 30;
 
     const db = getDb(false);
-    const since = new Date(Date.now() - (days - 1) * DAY_MS);
+    const now = new Date();
+    const nowMs = now.getTime();
+    const since = new Date(nowMs - (days - 1) * DAY_MS);
     since.setUTCHours(0, 0, 0, 0);
 
-    const [allEnrollments, paidOrders] = await Promise.all([
+    const [totalsRows, windowEnrollments, paidOrders, recentRows] = await Promise.all([
+      db
+        .select({
+          total: sql<number>`count(*)::int`,
+          active: sql<number>`count(*) filter (where ${enrollments.status} = 'active' and ${enrollments.currentPeriodEnd} > ${now})::int`,
+        })
+        .from(enrollments),
+      db
+        .select({ enrolledAt: enrollments.enrolledAt })
+        .from(enrollments)
+        .where(gte(enrollments.enrolledAt, since)),
+      db
+        .select({
+          amountPaise: orders.amountPaise,
+          createdAt: orders.createdAt,
+        })
+        .from(orders)
+        .where(and(eq(orders.status, 'paid'), gte(orders.createdAt, since))),
       db
         .select({
           id: enrollments.id,
@@ -147,17 +166,10 @@ export async function handleAdminEnrollmentsRoute(
         })
         .from(enrollments)
         .innerJoin(profiles, eq(enrollments.userId, profiles.id))
-        .orderBy(desc(enrollments.enrolledAt)),
-      db
-        .select({
-          amountPaise: orders.amountPaise,
-          createdAt: orders.createdAt,
-        })
-        .from(orders)
-        .where(and(eq(orders.status, 'paid'), gte(orders.createdAt, since))),
+        .orderBy(desc(enrollments.enrolledAt))
+        .limit(60),
     ]);
 
-    const nowMs = Date.now();
     const seriesMap = new Map<string, { date: string; enrollments: number; revenueInr: number }>();
     for (let i = 0; i < days; i++) {
       const d = new Date(since.getTime() + i * DAY_MS);
@@ -165,11 +177,7 @@ export async function handleAdminEnrollmentsRoute(
       seriesMap.set(key, { date: key, enrollments: 0, revenueInr: 0 });
     }
 
-    let activeCount = 0;
-    for (const row of allEnrollments) {
-      if (row.status === 'active' && row.currentPeriodEnd && row.currentPeriodEnd.getTime() > nowMs) {
-        activeCount++;
-      }
+    for (const row of windowEnrollments) {
       const key = row.enrolledAt.toISOString().slice(0, 10);
       const bucket = seriesMap.get(key);
       if (bucket) bucket.enrollments += 1;
@@ -186,12 +194,12 @@ export async function handleAdminEnrollmentsRoute(
 
     sendJson(res, 200, {
       days,
-      activeEnrollments: activeCount,
-      totalEnrollments: allEnrollments.length,
+      activeEnrollments: totalsRows[0]?.active ?? 0,
+      totalEnrollments: totalsRows[0]?.total ?? 0,
       windowRevenueInr,
       paidOrdersCount: paidOrders.length,
       series: Array.from(seriesMap.values()),
-      recentEnrollments: allEnrollments.slice(0, 60).map((r) => ({
+      recentEnrollments: recentRows.map((r) => ({
         id: r.id,
         email: r.email,
         fullName: r.fullName,
@@ -365,8 +373,8 @@ export async function handleAdminEnrollmentsRoute(
       defaultDetail.course.validityDays
     );
 
-    let imported = 0;
     let skipped = 0;
+    const validRows: Array<{ email: string; fullName?: string; courseId: string }> = [];
 
     for (const row of parsed.data.rows) {
       const emailCheck = emailSchema.safeParse(row.email);
@@ -375,7 +383,6 @@ export async function handleAdminEnrollmentsRoute(
         continue;
       }
 
-      // When CSV has a courseId column explicitly set to empty string, skip unenrolled WordPress users
       if (row.courseId !== undefined && row.courseId.trim() === '') {
         skipped++;
         continue;
@@ -392,16 +399,91 @@ export async function handleAdminEnrollmentsRoute(
         targetCourseId = matchedCourse.id;
       }
 
-      const profile = await ensureStudentProfile(emailCheck.data, row.fullName);
-      await upsertEnrollment({
-        userId: profile.id,
-        courseId: targetCourseId,
-        periodEnd,
-      });
-      imported++;
+      validRows.push({ email: emailCheck.data, fullName: row.fullName, courseId: targetCourseId });
     }
 
     const db = getDb(false);
+    let imported = 0;
+
+    if (validRows.length > 0) {
+      const uniqueEmails = Array.from(new Set(validRows.map((r) => r.email)));
+      const existingProfiles = await db
+        .select({ id: profiles.id, email: profiles.email })
+        .from(profiles)
+        .where(inArray(profiles.email, uniqueEmails));
+
+      const emailToUserId = new Map(existingProfiles.map((p) => [p.email, p.id]));
+      const missingProfiles: Array<{ email: string; fullName: string; passwordHash: string; role: 'student' }> = [];
+
+      const sharedDummyHash = await hashPassword(generateToken());
+      for (const email of uniqueEmails) {
+        if (emailToUserId.has(email)) continue;
+        const rowMatch = validRows.find((r) => r.email === email);
+        const fullName = (rowMatch?.fullName?.trim() || email.split('@')[0] || 'Student').slice(0, 120);
+        missingProfiles.push({ email, fullName, passwordHash: sharedDummyHash, role: 'student' });
+      }
+
+      if (missingProfiles.length > 0) {
+        const inserted = await db
+          .insert(profiles)
+          .values(missingProfiles)
+          .onConflictDoNothing({ target: profiles.email })
+          .returning({ id: profiles.id, email: profiles.email });
+        for (const p of inserted) {
+          emailToUserId.set(p.email, p.id);
+        }
+      }
+
+      const userIds = Array.from(new Set(Array.from(emailToUserId.values())));
+      const existingEnrollments =
+        userIds.length > 0
+          ? await db
+              .select({ id: enrollments.id, userId: enrollments.userId, courseId: enrollments.courseId })
+              .from(enrollments)
+              .where(inArray(enrollments.userId, userIds))
+          : [];
+
+      const existingMap = new Map(
+        existingEnrollments.map((e) => [`${e.userId}:${e.courseId}`, e.id])
+      );
+
+      const toUpdateIds: string[] = [];
+      const toInsertRows: Array<{ userId: string; courseId: string; status: 'active'; currentPeriodEnd: Date }> = [];
+      const seenPairs = new Set<string>();
+
+      for (const row of validRows) {
+        const userId = emailToUserId.get(row.email);
+        if (!userId) continue;
+        const pairKey = `${userId}:${row.courseId}`;
+        if (seenPairs.has(pairKey)) continue;
+        seenPairs.add(pairKey);
+
+        const existingId = existingMap.get(pairKey);
+        if (existingId) {
+          toUpdateIds.push(existingId);
+        } else {
+          toInsertRows.push({
+            userId,
+            courseId: row.courseId,
+            status: 'active',
+            currentPeriodEnd: periodEnd,
+          });
+        }
+        imported++;
+      }
+
+      if (toUpdateIds.length > 0) {
+        await db
+          .update(enrollments)
+          .set({ status: 'active', currentPeriodEnd: periodEnd })
+          .where(inArray(enrollments.id, toUpdateIds));
+      }
+
+      if (toInsertRows.length > 0) {
+        await db.insert(enrollments).values(toInsertRows);
+      }
+    }
+
     await db.insert(auditLog).values({
       actorId: admin.id,
       action: 'admin:import_enrollments',

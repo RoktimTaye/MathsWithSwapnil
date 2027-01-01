@@ -1,6 +1,15 @@
 import { getEnv } from '../env.js';
 const CACHE_TTL_MS = 60_000;
+const MAX_CACHE_ENTRIES = 500;
 const DEFAULT_VALIDITY_DAYS = 30;
+function setBoundedCache(cache, key, value) {
+    if (cache.size >= MAX_CACHE_ENTRIES && !cache.has(key)) {
+        const oldest = cache.keys().next().value;
+        if (oldest !== undefined)
+            cache.delete(oldest);
+    }
+    cache.set(key, value);
+}
 let coursesCache = null;
 const detailCache = new Map();
 const lessonCache = new Map();
@@ -21,7 +30,7 @@ function getAuthHeaders() {
 }
 async function wpFetch(path) {
     const { baseUrl, headers } = getAuthHeaders();
-    const res = await fetch(`${baseUrl}${path}`, { headers });
+    const res = await fetch(`${baseUrl}${path}`, { headers, signal: AbortSignal.timeout(10_000) });
     if (!res.ok) {
         throw new Error(`WordPress REST API error (${res.status}) on ${path}`);
     }
@@ -196,7 +205,7 @@ export async function getWpCourseBySlug(slug) {
         videoRef: null,
         postType: m.post_type === 'stm-quizzes' ? 'stm-quizzes' : 'stm-lessons',
     }));
-    detailCache.set(slug, {
+    setBoundedCache(detailCache, slug, {
         expiresAt: Date.now() + CACHE_TTL_MS,
         course,
         modules,
@@ -235,7 +244,7 @@ export async function getWpLessonDetail(lessonId, postType = 'stm-lessons') {
                 title: q.title,
                 quizQuestions,
             };
-            lessonCache.set(cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, lesson: detail });
+            setBoundedCache(lessonCache, cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, lesson: detail });
             return detail;
         }
         const res = await wpFetch(`/wp-json/masterstudy-lms/v2/lessons/${encodeURIComponent(lessonId)}`);
@@ -282,7 +291,7 @@ export async function getWpLessonDetail(lessonId, postType = 'stm-lessons') {
             contentHtml: l.content || null,
             files,
         };
-        lessonCache.set(cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, lesson: detail });
+        setBoundedCache(lessonCache, cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, lesson: detail });
         return detail;
     }
     catch {

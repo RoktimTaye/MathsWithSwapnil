@@ -52,6 +52,7 @@ const envSchema = z.object({
     SMTP_PORT: z.coerce.number().int().positive().max(65535).default(587),
     SMTP_USER: z.string().min(1).optional(),
     SMTP_PASS: z.string().min(1).optional(),
+    BREVO_API_KEY: z.string().min(1).optional(),
     MAIL_FROM: z.string().min(1).optional(),
 });
 let cached = null;

@@ -32,6 +32,9 @@ export function sendJson(res, status, body, extraHeaders) {
         'Content-Type': 'application/json; charset=utf-8',
         'Cache-Control': 'no-store',
         'X-Content-Type-Options': 'nosniff',
+        'X-Frame-Options': 'DENY',
+        'Referrer-Policy': 'strict-origin-when-cross-origin',
+        ...(IS_PROD ? { 'Strict-Transport-Security': 'max-age=31536000; includeSubDomains' } : {}),
         'Vary': 'Origin',
         'Access-Control-Allow-Origin': typeof resolvedOrigin === 'string' && resolvedOrigin.length > 0
             ? resolvedOrigin
@@ -49,6 +52,9 @@ export function sendRedirect(res, location, extraHeaders) {
         Location: location,
         'Cache-Control': 'no-store',
         'X-Content-Type-Options': 'nosniff',
+        'X-Frame-Options': 'DENY',
+        'Referrer-Policy': 'strict-origin-when-cross-origin',
+        ...(IS_PROD ? { 'Strict-Transport-Security': 'max-age=31536000; includeSubDomains' } : {}),
         ...extraHeaders,
     };
     res.writeHead(302, headers);
@@ -109,11 +115,13 @@ export function clearCookie(name, path = '/') {
     return buildCookie(name, '', { maxAgeSec: 0, path });
 }
 export function getClientIp(req) {
-    const forwarded = req.headers['x-forwarded-for'];
-    if (typeof forwarded === 'string' && forwarded.length > 0) {
-        const first = forwarded.split(',')[0]?.trim();
-        if (first)
-            return first;
+    if (process.env.TRUST_PROXY === 'true') {
+        const forwarded = req.headers['x-forwarded-for'];
+        if (typeof forwarded === 'string' && forwarded.length > 0) {
+            const first = forwarded.split(',')[0]?.trim();
+            if (first)
+                return first;
+        }
     }
     return req.socket.remoteAddress || 'unknown';
 }
