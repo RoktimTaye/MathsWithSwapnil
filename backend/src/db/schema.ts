@@ -220,3 +220,9 @@ export const discordThreads = pgTable(
   },
   (t) => [unique('discord_threads_course_student_unique').on(t.courseId, t.studentId)]
 );
+
+export const courseSettings = pgTable('course_settings', {
+  courseId: text('course_id').primaryKey(),
+  enrollEnabled: boolean('enroll_enabled').notNull().default(true),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});

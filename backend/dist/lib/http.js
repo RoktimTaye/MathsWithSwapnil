@@ -105,7 +105,7 @@ export function buildCookie(name, value, options) {
         `Path=${options.path ?? '/'}`,
         `Max-Age=${Math.max(0, Math.floor(options.maxAgeSec))}`,
         'HttpOnly',
-        'SameSite=Lax',
+        IS_PROD ? 'SameSite=None' : 'SameSite=Lax',
     ];
     if (IS_PROD)
         parts.push('Secure');

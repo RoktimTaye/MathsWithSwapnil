@@ -1,7 +1,7 @@
 import type http from 'node:http';
 import { and, eq } from 'drizzle-orm';
 import { getDb } from '../db/index.js';
-import { enrollments } from '../db/schema.js';
+import { courseSettings, enrollments } from '../db/schema.js';
 import { getOptionalUser, type AuthUser } from '../lib/auth.js';
 import { sendJson } from '../lib/http.js';
 import {
@@ -48,7 +48,17 @@ export async function handleCoursesRoute(
 
   if (pathname === '/api/courses') {
     const list = await listWpCourses();
-    sendJson(res, 200, { courses: list });
+    const db = getDb(false);
+    const settingsRows = await db
+      .select({ courseId: courseSettings.courseId, enrollEnabled: courseSettings.enrollEnabled })
+      .from(courseSettings);
+    const settingsMap = new Map(settingsRows.map((r) => [r.courseId, r.enrollEnabled]));
+    sendJson(res, 200, {
+      courses: list.map((c) => ({
+        ...c,
+        enrollEnabled: settingsMap.get(c.id) ?? true,
+      })),
+    });
     return true;
   }
 
@@ -68,6 +78,13 @@ export async function handleCoursesRoute(
 
     const user = await getOptionalUser(req);
     const enrolled = await hasCourseAccess(user, detail.course.id);
+    const db = getDb(false);
+    const [setting] = await db
+      .select({ enrollEnabled: courseSettings.enrollEnabled })
+      .from(courseSettings)
+      .where(eq(courseSettings.courseId, detail.course.id))
+      .limit(1);
+    const enrollEnabled = setting ? setting.enrollEnabled : true;
 
     const safeLessons = detail.lessons.map((lesson) => ({
       id: lesson.id,
@@ -84,7 +101,7 @@ export async function handleCoursesRoute(
     }));
 
     sendJson(res, 200, {
-      course: detail.course,
+      course: { ...detail.course, enrollEnabled },
       enrolled,
       modules: detail.modules,
       lessons: safeLessons,

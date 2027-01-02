@@ -3,7 +3,7 @@ import type http from 'node:http';
 import { and, eq, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb } from '../db/index.js';
-import { enrollments, orders, payments, webhookEvents } from '../db/schema.js';
+import { courseSettings, enrollments, orders, payments, webhookEvents } from '../db/schema.js';
 import { getRazorpayConfig } from '../env.js';
 import { requireAuth } from '../lib/auth.js';
 import { getClientIp, HttpError, readJsonBody, readRawBody, sendJson } from '../lib/http.js';
@@ -172,6 +172,15 @@ export async function handlePaymentsRoute(
     }
 
     const db = getDb(false);
+    const [courseSetting] = await db
+      .select({ enrollEnabled: courseSettings.enrollEnabled })
+      .from(courseSettings)
+      .where(eq(courseSettings.courseId, course.id))
+      .limit(1);
+    if (courseSetting && !courseSetting.enrollEnabled) {
+      throw new HttpError(403, 'Enrollment is currently closed for this course.');
+    }
+
     const activeEnrollment = await db
       .select({ currentPeriodEnd: enrollments.currentPeriodEnd })
       .from(enrollments)

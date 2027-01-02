@@ -2,7 +2,7 @@ import type http from 'node:http';
 import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb } from '../db/index.js';
-import { auditLog, enrollments, orders, profiles } from '../db/schema.js';
+import { auditLog, courseSettings, enrollments, orders, profiles } from '../db/schema.js';
 import { requireRole } from '../lib/auth.js';
 import { generateToken, hashPassword } from '../lib/crypto.js';
 import { HttpError, readJsonBody, sendJson } from '../lib/http.js';
@@ -22,6 +22,11 @@ const grantSchema = z.object({
 const revokeSchema = z.object({
   email: emailSchema,
   courseSlug: z.string().trim().min(1).max(120),
+});
+
+const enrollStatusSchema = z.object({
+  courseSlug: z.string().trim().min(1).max(120),
+  enrollEnabled: z.boolean(),
 });
 
 const importSchema = z.object({
@@ -497,6 +502,52 @@ export async function handleAdminEnrollmentsRoute(
       imported,
       skipped,
       currentPeriodEnd: periodEnd.toISOString(),
+    });
+    return true;
+  }
+
+  if (method === 'POST' && pathname === '/api/admin/courses/enroll-status') {
+    const admin = await requireRole(req, 'admin');
+    const body = await readJsonBody(req);
+    const parsed = enrollStatusSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new HttpError(400, 'Valid courseSlug and enrollEnabled boolean are required');
+    }
+
+    const detail = await getWpCourseBySlug(parsed.data.courseSlug);
+    if (!detail) {
+      throw new HttpError(404, 'Course not found');
+    }
+
+    const db = getDb(false);
+    await db
+      .insert(courseSettings)
+      .values({
+        courseId: detail.course.id,
+        enrollEnabled: parsed.data.enrollEnabled,
+        updatedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: courseSettings.courseId,
+        set: {
+          enrollEnabled: parsed.data.enrollEnabled,
+          updatedAt: new Date(),
+        },
+      });
+
+    await db.insert(auditLog).values({
+      actorId: admin.id,
+      action: 'admin:toggle_enroll',
+      entityType: 'course_settings',
+      entityId: detail.course.id,
+      meta: { courseSlug: detail.course.slug, enrollEnabled: parsed.data.enrollEnabled },
+    });
+
+    sendJson(res, 200, {
+      ok: true,
+      courseSlug: detail.course.slug,
+      courseId: detail.course.id,
+      enrollEnabled: parsed.data.enrollEnabled,
     });
     return true;
   }
