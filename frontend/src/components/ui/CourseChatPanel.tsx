@@ -29,6 +29,9 @@ type CourseChatPanelProps = {
   loading?: boolean;
   error?: string;
   heightClassName?: string;
+  className?: string;
+  onClose?: () => void;
+  welcomeMessage?: string;
 };
 
 function getInitials(name: string): string {
@@ -53,7 +56,10 @@ export function CourseChatPanel({
   disabled = false,
   loading = false,
   error = '',
-  heightClassName = 'h-[480px] sm:h-[520px]'
+  heightClassName = 'h-[480px] sm:h-[520px]',
+  className = '',
+  onClose,
+  welcomeMessage
 }: CourseChatPanelProps) {
   const scrollWrapRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -183,7 +189,8 @@ export function CourseChatPanel({
     <div
       className={cn(
         'relative flex w-full flex-col rounded-[var(--radius-card)] border border-[var(--color-rule)] bg-[var(--color-surface-card)] shadow-sm',
-        heightClassName
+        heightClassName,
+        className
       )}
     >
       {/* Header */}
@@ -203,9 +210,21 @@ export function CourseChatPanel({
             {subtitle ? <p className="truncate text-xs text-muted-foreground">{subtitle}</p> : null}
           </div>
         </div>
-        <span className="num shrink-0 rounded-full border border-[var(--color-rule-2)] bg-[var(--color-surface-card)] px-2.5 py-0.5 text-[11px] font-semibold text-muted-foreground">
-          {messages.length} {messages.length === 1 ? 'msg' : 'msgs'}
-        </span>
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="num rounded-full border border-[var(--color-rule-2)] bg-[var(--color-surface-card)] px-2.5 py-0.5 text-[11px] font-semibold text-muted-foreground">
+            {messages.length} {messages.length === 1 ? 'msg' : 'msgs'}
+          </span>
+          {onClose ? (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close doubt messenger"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--color-rule-2)] bg-[var(--color-surface-card)] text-foreground transition-colors hover:border-[var(--color-accent)] hover:text-[var(--color-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)]"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          ) : null}
+        </div>
       </div>
 
       {/* Scrollable Message Canvas */}
@@ -230,6 +249,13 @@ export function CourseChatPanel({
                 <p className="py-8 text-center text-sm text-muted-foreground">
                   Loading messages…
                 </p>
+              ) : messages.length === 0 && welcomeMessage ? (
+                <div className="rounded-2xl border border-[var(--color-rule)] bg-[var(--color-surface-card)] p-4 text-sm leading-relaxed text-foreground shadow-sm">
+                  <p>{welcomeMessage}</p>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    Swapnil Sir · Doubt Support · Ready to help
+                  </p>
+                </div>
               ) : (
                 messages.map((msg) => {
                   const isOwn = msg.sender === viewerRole;

@@ -2,14 +2,14 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { CheckCircle2, FileText, Lock, MessageSquare, PlayCircle } from 'lucide-react';
-import { CourseChatPanel } from '@/components/ui/CourseChatPanel';
+import { CheckCircle2, FileText, Lock, PlayCircle } from 'lucide-react';
+import { FloatingDoubtWidget } from '@/components/ui/FloatingDoubtWidget';
 import { adreLessons } from '@/content/adre-lessons';
 import type { Subject } from '@/content/site';
 import { ApiError, authApi, coursesApi, messagesApi, notesApi, subscriptionApi, type BackendLesson, type CourseNoteItem, type SubscriptionRecord } from '@/lib/api';
 import { type CourseMessage } from '@/lib/course-messenger';
 
-const TOOL_TABS = ['video', 'notes', 'quiz', 'messenger'] as const;
+const TOOL_TABS = ['video', 'notes', 'quiz'] as const;
 type ToolTab = (typeof TOOL_TABS)[number];
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'] as const;
@@ -195,6 +195,7 @@ export function CoursePlayer({
   });
   const [completedIds, setCompletedIds] = useState<string[]>([]);
   const [toolTab, setToolTab] = useState<ToolTab>('video');
+  const [chatOpen, setChatOpen] = useState(false);
   const [subChecked, setSubChecked] = useState(false);
   const [subError, setSubError] = useState(false);
   const [subRetryKey, setSubRetryKey] = useState(0);
@@ -203,8 +204,7 @@ export function CoursePlayer({
   const toolTabRefs = useRef<Record<ToolTab, HTMLButtonElement | null>>({
     video: null,
     notes: null,
-    quiz: null,
-    messenger: null
+    quiz: null
   });
 
   // Quiz state
@@ -323,7 +323,7 @@ export function CoursePlayer({
 
     fetchMessages();
 
-    if (toolTab !== 'messenger') {
+    if (!chatOpen) {
       return () => {
         cancelled = true;
       };
@@ -334,7 +334,7 @@ export function CoursePlayer({
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [subject.slug, subscription?.active, toolTab]);
+  }, [subject.slug, subscription?.active, chatOpen]);
 
   useEffect(() => {
     const progressKey = `mws-progress-${subject.slug}`;
@@ -669,24 +669,6 @@ export function CoursePlayer({
               onKeyDown={(e) => handleToolTabKeyDown(e, 'quiz')}
             >
               <CheckCircle2 size={15} aria-hidden="true" /> Practice Quiz
-            </button>
-            <button
-              ref={(el) => { toolTabRefs.current.messenger = el; }}
-              id="learn-tab-messenger"
-              type="button"
-              role="tab"
-              aria-selected={toolTab === 'messenger'}
-              aria-controls="learn-panel-messenger"
-              tabIndex={toolTab === 'messenger' ? 0 : -1}
-              className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-lms-green-border)] ${
-                toolTab === 'messenger'
-                  ? 'bg-[var(--color-lms-green)] text-[var(--color-lms-green-ink)]'
-                  : 'text-[var(--color-ink)] opacity-75 hover:opacity-100'
-              }`}
-              onClick={() => setToolTab('messenger')}
-              onKeyDown={(e) => handleToolTabKeyDown(e, 'messenger')}
-            >
-              <MessageSquare size={15} aria-hidden="true" /> Course Messenger
             </button>
           </div>
 
@@ -1178,28 +1160,6 @@ export function CoursePlayer({
                 )}
               </div>
             ) : null}
-
-            {toolTab === 'messenger' ? (
-              <div
-                id="learn-panel-messenger"
-                role="tabpanel"
-                aria-labelledby="learn-tab-messenger"
-              >
-                <CourseChatPanel
-                  title={`${subject.name} Messenger`}
-                  messages={messages}
-                  viewerRole="student"
-                  inputValue={msgInput}
-                  onInputChange={setMsgInput}
-                  onSend={sendStudentMessage}
-                  onEditMessage={handleEditStudentMessage}
-                  onDeleteMessage={handleDeleteStudentMessage}
-                  placeholder={`Message Swapnil Sir about ${subject.name}...`}
-                  sendLabel="Send"
-                  error={msgError}
-                />
-              </div>
-            ) : null}
           </div>
         </div>
 
@@ -1255,6 +1215,19 @@ export function CoursePlayer({
           </ol>
         </aside>
       </div>
+
+      <FloatingDoubtWidget
+        open={chatOpen}
+        onOpenChange={setChatOpen}
+        courseName={subject.name}
+        messages={messages}
+        inputValue={msgInput}
+        onInputChange={setMsgInput}
+        onSend={sendStudentMessage}
+        onEditMessage={handleEditStudentMessage}
+        onDeleteMessage={handleDeleteStudentMessage}
+        error={msgError}
+      />
     </div>
   );
 }
