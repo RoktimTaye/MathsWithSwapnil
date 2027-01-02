@@ -3,6 +3,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { motion } from 'framer-motion';
 import { ArrowLeft, ArrowUpRight, BookOpen, Eye, EyeOff, LayoutDashboard, Lock, LogOut, Mail, MessageSquare, Trash2, Upload, Users } from 'lucide-react';
 import { AnimatedThemeToggler } from '@/components/ui/animated-theme-toggler';
 import { CourseChatPanel } from '@/components/ui/CourseChatPanel';
@@ -1525,9 +1526,11 @@ export function AdminDashboard() {
                           } catch (err) {
                             if (enrollToggleSeqRef.current[course.slug] !== seq) return;
                             setEnrollToggleError(
-                              err instanceof ApiError
-                                ? err.message
-                                : 'Could not update enrollment status.'
+                              err instanceof ApiError && err.status === 404
+                                ? 'Enroll toggle endpoint not found on backend — redeploy backend (dev-backend) to enable it.'
+                                : err instanceof ApiError
+                                  ? err.message
+                                  : 'Could not update enrollment status.'
                             );
                           } finally {
                             setTogglingEnrollSlugs((prev) => {
@@ -1537,13 +1540,26 @@ export function AdminDashboard() {
                             });
                           }
                         }}
-                        className={`shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                        className={`inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors disabled:opacity-50 ${
                           isEnabled
-                            ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/40 hover:bg-emerald-500/25'
-                            : 'bg-red-500/15 text-red-400 border border-red-500/40 hover:bg-red-500/25'
+                            ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25'
+                            : 'border-red-500/40 bg-red-500/15 text-red-400 hover:bg-red-500/25'
                         }`}
                       >
-                        {busy ? 'Saving…' : isEnabled ? 'ON' : 'OFF'}
+                        <span
+                          className={`relative inline-flex h-4 w-7 items-center rounded-full transition-colors ${
+                            isEnabled ? 'bg-emerald-500/40' : 'bg-red-500/30'
+                          }`}
+                        >
+                          <motion.span
+                            layout
+                            transition={{ type: 'spring', stiffness: 500, damping: 32 }}
+                            className={`inline-block h-3 w-3 rounded-full ${
+                              isEnabled ? 'ml-3.5 bg-emerald-400' : 'ml-0.5 bg-red-400'
+                            }`}
+                          />
+                        </span>
+                        <span>{busy ? 'Saving…' : isEnabled ? 'ON' : 'OFF'}</span>
                       </button>
                     </div>
                   );
