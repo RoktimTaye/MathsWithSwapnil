@@ -7,6 +7,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Footer } from '@/components/Footer';
+import { FaroInit } from '@/components/FaroInit';
 import { Header } from '@/components/Header';
 import { LoaderThree } from '@/components/ui/loader';
 
@@ -51,6 +52,7 @@ export function SiteChrome({ children }: { children: ReactNode }) {
 
   return (
     <>
+      <FaroInit />
       <AnimatePresence>
         {showSplash ? (
           <motion.div
