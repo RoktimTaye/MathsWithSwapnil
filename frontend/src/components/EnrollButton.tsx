@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ApiError, authApi, coursesApi, paymentsApi, subscriptionApi, type AuthUser, type SubscriptionRecord } from '@/lib/api';
 import { saveLastReceipt, type PaymentReceiptData } from '@/lib/receipt';
 
@@ -22,6 +22,12 @@ type RazorpayOptions = {
   order_id: string;
   prefill?: { name?: string; email?: string };
   theme?: { color?: string };
+  config?: {
+    display?: {
+      hide?: Array<{ method: string }>;
+      preferences?: { show_default_blocks?: boolean };
+    };
+  };
   handler: (response: RazorpaySuccessResponse) => void | Promise<void>;
   modal?: { ondismiss?: () => void };
 };
@@ -88,17 +94,20 @@ function loadRazorpayScript(): Promise<boolean> {
 export function EnrollButton({
   slug,
   courseName,
-  priceInr
+  priceInr,
+  initialEnrollEnabled = true
 }: {
   slug: string;
   courseName: string;
   priceInr: number;
+  initialEnrollEnabled?: boolean;
 }) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [canRetry, setCanRetry] = useState(false);
+  const [enrollEnabled, setEnrollEnabled] = useState(initialEnrollEnabled);
   const [subscription, setSubscription] = useState<SubscriptionRecord | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [validityDays, setValidityDays] = useState<number | null>(null);
@@ -111,16 +120,92 @@ export function EnrollButton({
     validityDays?: number;
   } | null>(null);
   const [pendingReceipt, setPendingReceipt] = useState<PaymentReceiptData | null>(null);
+  const [needsRecoverySignIn, setNeedsRecoverySignIn] = useState(false);
+
+  const recoveryStorageKey = `mws:pendingVerification:${slug}`;
+  const verifyPaymentRef = useRef(verifyPayment);
+
+  function persistPendingVerification(
+    item: {
+      response: RazorpaySuccessResponse;
+      amountInr: number;
+      paidAt: string;
+      validityDays?: number;
+    } | null
+  ) {
+    setPendingVerification(item);
+    if (typeof window === 'undefined') return;
+    try {
+      if (item) {
+        window.sessionStorage.setItem(recoveryStorageKey, JSON.stringify(item));
+      } else {
+        window.sessionStorage.removeItem(recoveryStorageKey);
+      }
+    } catch {
+      // sessionStorage may be unavailable
+    }
+  }
+
+  useEffect(() => {
+    verifyPaymentRef.current = verifyPayment;
+  });
 
   useEffect(() => {
     let cancelled = false;
     authApi
       .me()
       .then((res) => {
-        if (!cancelled) setUser(res.user);
+        if (cancelled) return;
+        setUser(res.user);
+        if (typeof window !== 'undefined' && res.user?.email) {
+          try {
+            const raw = window.sessionStorage.getItem(recoveryStorageKey);
+            if (raw) {
+              const parsed = JSON.parse(raw) as {
+                response: RazorpaySuccessResponse;
+                amountInr: number;
+                paidAt: string;
+                validityDays?: number;
+              };
+              if (parsed?.response?.razorpay_order_id && parsed?.response?.razorpay_payment_id) {
+                setPendingVerification(parsed);
+                setNeedsRecoverySignIn(false);
+                setError('Signed in! Completing your payment receipt…');
+                setCanRetry(true);
+                void verifyPaymentRef.current(
+                  parsed.response,
+                  parsed.amountInr,
+                  parsed.paidAt,
+                  parsed.validityDays
+                );
+              }
+            }
+          } catch {
+            // Ignore malformed storage
+          }
+        }
       })
       .catch(() => {
-        // Visitor is not signed in
+        if (cancelled || typeof window === 'undefined') return;
+        try {
+          const raw = window.sessionStorage.getItem(recoveryStorageKey);
+          if (raw) {
+            const parsed = JSON.parse(raw) as {
+              response: RazorpaySuccessResponse;
+              amountInr: number;
+              paidAt: string;
+              validityDays?: number;
+            };
+            if (parsed?.response?.razorpay_order_id) {
+              setPendingVerification(parsed);
+              setNeedsRecoverySignIn(true);
+              setError('Please sign in to complete your payment receipt.');
+              setCanRetry(true);
+            }
+          }
+        } catch {
+          // Ignore malformed storage
+        }
       });
 
     subscriptionApi
@@ -138,6 +223,7 @@ export function EnrollButton({
       .getBySlug(slug)
       .then((res) => {
         if (cancelled) return;
+        setEnrollEnabled(res.course.enrollEnabled !== false);
         if (typeof res.course.validityDays === 'number' && res.course.validityDays > 0) {
           setValidityDays(res.course.validityDays);
         }
@@ -167,7 +253,6 @@ export function EnrollButton({
         razorpay_payment_id: response.razorpay_payment_id,
         razorpay_signature: response.razorpay_signature
       });
-      setPendingVerification(null);
 
       let resolvedUser: AuthUser | null = null;
       try {
@@ -179,17 +264,19 @@ export function EnrollButton({
       }
 
       if (!resolvedUser?.email) {
-        setPendingVerification({
+        persistPendingVerification({
           response,
           amountInr: orderAmountInr,
           paidAt: capturedPaidAt,
           validityDays: orderValidityDays
         });
+        setNeedsRecoverySignIn(true);
         setError('Payment verified, but we could not confirm your signed-in account. Please sign in or click Retry.');
         setCanRetry(true);
         setLoading(false);
         return;
       }
+      setNeedsRecoverySignIn(false);
 
       const formattedPaidAt = verifyRes.paidAt
         ? new Date(verifyRes.paidAt).toLocaleString('en-IN', {
@@ -223,20 +310,26 @@ export function EnrollButton({
         return;
       }
       setPendingReceipt(null);
+      persistPendingVerification(null);
       router.push(`/receipt?course=${encodeURIComponent(slug)}`);
       router.refresh();
     } catch (verifyErr) {
-      setPendingVerification({
+      persistPendingVerification({
         response,
         amountInr: orderAmountInr,
         paidAt: capturedPaidAt,
         validityDays: orderValidityDays
       });
-      setError(
-        verifyErr instanceof ApiError
-          ? verifyErr.message
-          : 'Payment verification failed. Click Retry to verify without paying again.'
-      );
+      if (verifyErr instanceof ApiError && (verifyErr.status === 401 || verifyErr.status === 403)) {
+        setNeedsRecoverySignIn(true);
+        setError('Please sign in to complete your payment receipt.');
+      } else {
+        setError(
+          verifyErr instanceof ApiError
+            ? verifyErr.message
+            : 'Payment verification failed. Click Retry to verify without paying again.'
+        );
+      }
       setCanRetry(true);
       setLoading(false);
     }
@@ -251,6 +344,7 @@ export function EnrollButton({
     if (pendingReceipt) {
       if (saveLastReceipt(pendingReceipt)) {
         setPendingReceipt(null);
+        persistPendingVerification(null);
         router.push(`/receipt?course=${encodeURIComponent(slug)}`);
         router.refresh();
       } else {
@@ -316,6 +410,12 @@ export function EnrollButton({
         order_id: order.orderId,
         prefill: user ? { name: user.fullName, email: user.email } : undefined,
         theme: { color: '#ff0000' },
+        config: {
+          display: {
+            hide: [{ method: 'card' }],
+            preferences: { show_default_blocks: true }
+          }
+        },
         handler: async (response) => {
           setLoading(true);
           const capturedPaidAt = new Date().toLocaleString('en-IN', {
@@ -324,6 +424,12 @@ export function EnrollButton({
             year: 'numeric',
             hour: '2-digit',
             minute: '2-digit'
+          });
+          persistPendingVerification({
+            response,
+            amountInr: orderAmountInr,
+            paidAt: capturedPaidAt,
+            validityDays: resolvedValidityDays
           });
           await verifyPayment(response, orderAmountInr, capturedPaidAt, resolvedValidityDays);
         },
@@ -357,7 +463,7 @@ export function EnrollButton({
     }
   }
 
-  if (subscription?.active) {
+  if (subscription?.active && !pendingVerification && !pendingReceipt) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
         <Link href={`/learn/${slug}`} className="button button-red" data-magnetic>
@@ -367,6 +473,27 @@ export function EnrollButton({
           {subscription.currentPeriodEnd
             ? `Expires ${new Date(subscription.currentPeriodEnd).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}`
             : `Expires in ${subscription.daysRemaining} ${subscription.daysRemaining === 1 ? 'day' : 'days'}`}
+        </span>
+      </div>
+    );
+  }
+
+  if (!enrollEnabled && !pendingVerification && !pendingReceipt) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+        <button
+          type="button"
+          className="button button-outline"
+          disabled
+          style={{ opacity: 0.65, cursor: 'not-allowed' }}
+        >
+          <span>Enrollment Closed</span>
+        </button>
+        <span className="detail-enrolled">
+          New enrollments are currently paused. Already purchased?{' '}
+          <Link href={`/login?returnTo=${encodeURIComponent(`/learn/${slug}`)}`} style={{ textDecoration: 'underline' }}>
+            Sign in to access
+          </Link>
         </span>
       </div>
     );
@@ -403,6 +530,11 @@ export function EnrollButton({
           <p className="portal-error" role="alert" style={{ margin: 0 }}>
             {error}
           </p>
+          {needsRecoverySignIn ? (
+            <Link href={`/login?returnTo=${encodeURIComponent(`/courses/${slug}`)}`} className="button button-red">
+              Sign in to view receipt
+            </Link>
+          ) : null}
           {canRetry ? (
             <button type="button" className="button button-outline" onClick={handleEnroll} disabled={loading}>
               Retry Payment

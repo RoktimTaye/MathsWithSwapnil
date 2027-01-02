@@ -198,6 +198,18 @@ export function Motion({ children }: { children: ReactNode }) {
             });
           });
 
+          root.current
+            ?.querySelectorAll<HTMLElement>('.course-card, .shery-course-card, .shery-pillar-card')
+            .forEach((card) => {
+              const onSpotMove = (e: MouseEvent) => {
+                const rect = card.getBoundingClientRect();
+                card.style.setProperty('--mx', `${e.clientX - rect.left}px`);
+                card.style.setProperty('--my', `${e.clientY - rect.top}px`);
+              };
+              card.addEventListener('mousemove', onSpotMove);
+              cleanups.push(() => card.removeEventListener('mousemove', onSpotMove));
+            });
+
           return () => {
             cleanups.forEach((fn) => fn());
           };

@@ -114,20 +114,26 @@ export const MobileSidebar = ({
   const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (open) {
-      wasOpenRef.current = true;
-      requestAnimationFrame(() => {
-        const drawer = drawerRef.current;
-        if (!drawer) return;
-        const firstFocusable = drawer.querySelector<HTMLElement>(
-          'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
-        );
-        (firstFocusable ?? drawer).focus();
-      });
-    } else if (wasOpenRef.current) {
-      wasOpenRef.current = false;
-      triggerRef.current?.focus();
-    }
+    const checkFocus = () => {
+      const drawer = drawerRef.current;
+      if (!drawer || typeof window === "undefined") return;
+      const isMobileVisible = window.matchMedia("(max-width: 767px)").matches && drawer.offsetParent !== null;
+      if (open && isMobileVisible) {
+        wasOpenRef.current = true;
+        requestAnimationFrame(() => {
+          const firstFocusable = drawer.querySelector<HTMLElement>(
+            'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+          );
+          (firstFocusable ?? drawer).focus();
+        });
+      } else if (!open && wasOpenRef.current) {
+        wasOpenRef.current = false;
+        triggerRef.current?.focus();
+      }
+    };
+    checkFocus();
+    window.addEventListener("resize", checkFocus);
+    return () => window.removeEventListener("resize", checkFocus);
   }, [open]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {

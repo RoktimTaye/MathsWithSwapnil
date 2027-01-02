@@ -13,7 +13,8 @@ When courses are added in WordPress and mapped into the frontend (via `coursesAp
 - `price`, `originalPrice` (INR integers; discount badge calculates automatically)
 - `students`, `views`, `order` (used for sort pills: `Newest`, `Oldest`, `Price high`, `Price low`, `Most Viewed`)
 - `image`, `alt` (thumbnail rendered in `.shery-course-media`)
-- `detail`, `focus`, `overview`, `modules` (`readonly string[]`)
+- `detail` (`string`), `focus` (`string`), `overview` (`string`)
+- `modules` (`readonly string[]`)
 
 ## 3. UI Components Powered by WordPress Courses
 - **`src/components/CourseCardGrid.tsx`**: Renders `.shery-course-grid` cards with sort pills (`Newest` → `Most Viewed`), price/discount, and student/view counts.

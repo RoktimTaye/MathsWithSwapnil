@@ -1,5 +1,6 @@
 'use client';
 
+import { motion, useReducedMotion } from 'framer-motion';
 import { BookOpen, Compass, HelpCircle, Home, User } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -36,6 +37,7 @@ function NavIcon({ href }: { href: string }) {
 
 export function Header() {
   const pathname = usePathname();
+  const reduceMotion = useReducedMotion();
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -88,23 +90,30 @@ export function Header() {
           </Link>
 
           <nav className="desktop-nav-pill" aria-label="Primary navigation">
-            <Link
-              href="/"
-              className={`nav-link${pathname === '/' ? ' is-active' : ''}`}
-              aria-current={pathname === '/' ? 'page' : undefined}
-            >
-              <NavIcon href="/" />
-              <span>Home</span>
-            </Link>
-            {navigation.slice(0, 4).map(({ label, href }) => {
-              const active = pathname === href || pathname.startsWith(`${href}/`);
+            {[
+              { label: 'Home', href: '/' },
+              ...navigation.slice(0, 4).map(({ label, href }) => ({ label, href }))
+            ].map(({ label, href }) => {
+              const active = href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`);
               return (
                 <Link
                   key={href}
                   href={href}
-                  className={`nav-link${active ? ' is-active' : ''}`}
+                  className={`nav-link relative${active ? ' is-active' : ''}`}
                   aria-current={active ? 'page' : undefined}
                 >
+                  {active ? (
+                    <motion.span
+                      layoutId="header-active-nav"
+                      aria-hidden="true"
+                      transition={
+                        reduceMotion
+                          ? { duration: 0 }
+                          : { type: 'spring', stiffness: 420, damping: 32 }
+                      }
+                      className="absolute inset-0 -z-10 rounded-full bg-[var(--color-ink)] shadow-sm"
+                    />
+                  ) : null}
                   <NavIcon href={href} />
                   <span>{label}</span>
                 </Link>

@@ -17,10 +17,10 @@ This document summarizes all recent backend/frontend additions and provides the 
 - **6-Digit Email OTP Password Reset (Brevo / SMTP)**
   - [`backend/src/lib/mailer.ts`](https://github.com/RoktimTaye/MathsWithSwapnil/blob/dev-backend/backend/src/lib/mailer.ts): Nodemailer SMTP transport (`sendPasswordResetOtpEmail`) with clean centered OTP email template.
   - [`backend/src/routes/auth.ts`](https://github.com/RoktimTaye/MathsWithSwapnil/blob/dev-backend/backend/src/routes/auth.ts):
-    - `POST /api/auth/forgot-password`: Returns `404` (`No account found with this email. Please create an account first.`) for unregistered emails; otherwise invalidates old OTPs, generates a 6-digit OTP (15-min TTL), and emails it.
+    - `POST /api/auth/forgot-password`: Returns `200` with a generic message (`If an account exists with this email, a 6-digit reset OTP has been sent.`) even for unregistered emails (avoiding account enumeration); for registered accounts, invalidates old OTPs, generates a 6-digit OTP (15-min TTL), and emails it.
     - `POST /api/auth/verify-reset-otp`: Validates `{ email, otp }` without consuming the token so the UI can auto-verify as soon as 6 digits are entered.
     - `POST /api/auth/reset-password`: Verifies `{ email, otp, password }`, updates `passwordHash`, marks OTP used, and revokes old sessions.
-    - `POST /api/auth/login`: Returns `404` (`No account found with this email. Please create an account first.`) for unregistered emails and `401` (`Invalid password. Please try again.`) for wrong passwords.
+    - `POST /api/auth/login`: Returns `401` (`Invalid email or password.`) for both unregistered emails and wrong passwords.
   - [`backend/src/env.ts`](https://github.com/RoktimTaye/MathsWithSwapnil/blob/dev-backend/backend/src/env.ts): Added optional `DISCORD_BOT_TOKEN`, `DISCORD_GUILD_ID`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`.
 - **Google OAuth Auto-Registration**
   - [`backend/src/routes/auth.ts`](https://github.com/RoktimTaye/MathsWithSwapnil/blob/dev-backend/backend/src/routes/auth.ts) (`/api/auth/google/callback`): Automatically registers new verified Google users into Neon `profiles` and logs returning users in.
@@ -41,16 +41,18 @@ This document summarizes all recent backend/frontend additions and provides the 
 
 In `backend` (Drizzle prefers `DATABASE_URL_UNPOOLED`, then `DIRECT_URL`, then `DATABASE_URL` — explicitly set `DATABASE_URL_UNPOOLED` to your **production** unpooled Neon URL and verify the target host before running):
 ```bash
-DATABASE_URL_UNPOOLED="postgresql://<prod-unpooled-url>" npx drizzle-kit push --force
+DATABASE_URL_UNPOOLED="postgresql://<prod-unpooled-url>" npx drizzle-kit push
 ```
 This ensures all tables—including `discord_threads`, `course_messages`, `course_notes`, `password_reset_tokens`, `enrollments`, `sessions`, and `profiles`—exist in production Neon.
+
+> **Required Before Live Traffic:** Existing WordPress / MasterStudy student enrollments do not carry over automatically. Migrate active enrollments into Neon before accepting live traffic by following the migration procedure in [frontend/guide.md](frontend/guide.md).
 
 ---
 
 ## 3. Backend Deployment (Render / Railway / Fly.io)
 
 - **Root Directory:** `backend`
-- **Build Command:** `npm install && npm run build`
+- **Build Command:** `npm install --include=dev && npm run build`
 - **Start Command:** `npm start`
 
 ### Production Environment Variables
@@ -146,6 +148,7 @@ NEXT_PUBLIC_RAZORPAY_KEY_ID=rzp_live_...
    - Set Webhook URL to `https://api.mathswithswapnil.com/api/webhooks/razorpay` for `payment.captured` and `order.paid` and copy `RAZORPAY_WEBHOOK_SECRET`.
 3. **Discord Developer Portal & Keep-Alive**
    - Reset `DISCORD_BOT_TOKEN` before production and ensure **Message Content Intent** remains ON.
+   - `startDiscordBot` / `resolveStudentThread` create channels and `PublicThread`s without Discord `permissionOverwrites`, so before accepting student doubts, restrict the `Course Doubts` category in Discord Server Settings to staff roles only (deny `View Channel` for `@everyone` and allow staff + bot roles) so ordinary members cannot read or post in student threads.
    - If hosting the backend on Render's free tier, add a free **UptimeRobot** HTTP monitor pinging `https://api.mathswithswapnil.com/api/health` every **5 minutes** so the server stays awake and the Discord bot receives thread replies immediately.
 4. **Brevo SMTP (Requires Unblocked Port 587)**
    - Generate a fresh SMTP key for production, and create/verify the exact sender address configured in `MAIL_FROM` under Brevo **Senders** (full domain authentication is optional once that sender address is verified; if you verify `mathswithswapnil.com`, you can use `no-reply@mathswithswapnil.com`).
@@ -159,6 +162,6 @@ NEXT_PUBLIC_RAZORPAY_KEY_ID=rzp_live_...
 
 1. Visit `https://mathswithswapnil.com` and verify WordPress courses & media load.
 2. Test **Continue with Google** on `/login` and confirm redirect back to the Student Workspace.
-3. Test **Forgot password?** with an unregistered email (expect `No account found...`), then with a registered email (expect 6-digit OTP email, auto-verify on 6th digit, and password reset).
+3. Test **Forgot password?** with an unregistered email (expect the generic `200` confirmation message without sending an OTP) and **Login** with an unregistered email or wrong password (expect `401` `Invalid email or password.`), then test **Forgot password?** with a registered email (expect 6-digit OTP email, auto-verify on 6th digit, and password reset).
 4. Test `/adminswapnil` PDF upload/delete and `/notes/[id]` watermarked viewer.
 5. Test **Course Player → Messenger**: send a student doubt → verify `Course Doubts` channel + thread in Discord → reply in Discord → verify reply appears in Course Player within 8 seconds.

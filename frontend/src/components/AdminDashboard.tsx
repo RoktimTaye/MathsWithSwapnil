@@ -91,6 +91,8 @@ export function AdminDashboard() {
   const [adminCourses, setAdminCourses] = useState<Subject[]>([...subjects]);
   const [selectedSlug, setSelectedSlug] = useState(subjects[0]?.slug ?? '');
   const [loadedThread, setLoadedThread] = useState<{ slug: string; list: CourseMessage[] } | null>(null);
+  const [threadLoading, setThreadLoading] = useState(false);
+  const [threadRetryKey, setThreadRetryKey] = useState(0);
   const loadedThreadRef = useRef<{ slug: string; list: CourseMessage[] } | null>(null);
   useEffect(() => {
     loadedThreadRef.current = loadedThread;
@@ -131,8 +133,16 @@ export function AdminDashboard() {
   const [studentSearch, setStudentSearch] = useState('');
   const [editingEmail, setEditingEmail] = useState<string | null>(null);
   const [editingDate, setEditingDate] = useState('');
+  const editRevRef = useRef(0);
   const [updatingEmail, setUpdatingEmail] = useState<string | null>(null);
   const [revokingEmail, setRevokingEmail] = useState<string | null>(null);
+  const [togglingEnrollSlugs, setTogglingEnrollSlugs] = useState<Record<string, boolean>>({});
+  const enrollToggleSeqRef = useRef<Record<string, number>>({});
+  const [enrollToggleError, setEnrollToggleError] = useState('');
+  const [coursesLoadError, setCoursesLoadError] = useState('');
+  const [coursesRetryKey, setCoursesRetryKey] = useState(0);
+  const [notesLoadError, setNotesLoadError] = useState('');
+  const [notesRetryKey, setNotesRetryKey] = useState(0);
 
   // Overview analytics state
   const [analytics, setAnalytics] = useState<AdminAnalyticsResponse | null>(null);
@@ -180,10 +190,14 @@ export function AdminDashboard() {
   useEffect(() => {
     if (!unlocked) return;
     let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) setCoursesLoadError('');
+    });
     coursesApi
       .list()
       .then((res) => {
         if (cancelled) return;
+        setCoursesLoadError('');
         const list = res.courses ?? [];
         setBackendCourses(list);
         const mapped = list.map((c, idx) => mapBackendCourseToSubject(c, idx));
@@ -201,18 +215,34 @@ export function AdminDashboard() {
         }
       })
       .catch(() => {
-        // Keep current courses if backend is temporarily unreachable
+        if (!cancelled) setCoursesLoadError('Unable to load courses right now.');
       });
+    return () => {
+      cancelled = true;
+    };
+  }, [unlocked, coursesRetryKey]);
+
+  useEffect(() => {
+    if (!unlocked) return;
+    let cancelled = false;
     const loadNotesSnapshot = (attempt = 0) => {
       const initialNotesVer = notesMutationVersionRef.current;
+      Promise.resolve().then(() => {
+        if (!cancelled) setNotesLoadError('');
+      });
       notesApi
         .list()
         .then((res) => {
           if (cancelled) return;
           if (initialNotesVer !== notesMutationVersionRef.current) {
-            if (attempt < 2) loadNotesSnapshot(attempt + 1);
+            if (attempt < 2) {
+              loadNotesSnapshot(attempt + 1);
+            } else {
+              setNotesLoadError('Notes changed while loading. Click Retry notes to refresh.');
+            }
             return;
           }
+          setNotesLoadError('');
           const grouped: Record<string, CourseNoteItem[]> = {};
           for (const n of res.notes ?? []) {
             const key = n.courseSlug.toLowerCase();
@@ -221,13 +251,15 @@ export function AdminDashboard() {
           }
           setNotesBySlug(grouped);
         })
-        .catch(() => {});
+        .catch(() => {
+          if (!cancelled) setNotesLoadError('Unable to load course notes right now.');
+        });
     };
     loadNotesSnapshot();
     return () => {
       cancelled = true;
     };
-  }, [unlocked]);
+  }, [unlocked, notesRetryKey]);
 
   useEffect(() => {
     if (!unlocked) return;
@@ -246,16 +278,23 @@ export function AdminDashboard() {
     const slug = selectedCourse.slug;
     const startMutVer = msgMutationVersionRef.current[slug] ?? 0;
     const startCountsVer = countsMutationVersionRef.current;
+    Promise.resolve().then(() => {
+      if (!cancelled) setThreadLoading(true);
+    });
     Promise.allSettled([messagesApi.counts(), messagesApi.list(slug)])
       .then(([countsResult, threadResult]) => {
         if (cancelled) return;
+        setThreadLoading(false);
         if (
           countsResult.status === 'fulfilled' &&
           countsMutationVersionRef.current === startCountsVer
         ) {
           setCountsBySlug(countsResult.value.countsBySlug ?? {});
         }
-        if ((msgMutationVersionRef.current[slug] ?? 0) !== startMutVer) return;
+        if ((msgMutationVersionRef.current[slug] ?? 0) !== startMutVer) {
+          setThreadRetryKey((k) => k + 1);
+          return;
+        }
         if (threadResult.status === 'fulfilled') {
           const mapped: CourseMessage[] = (threadResult.value.messages ?? []).map((m) => ({
             id: m.id,
@@ -275,7 +314,7 @@ export function AdminDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [unlocked, selectedCourse, tab]);
+  }, [unlocked, selectedCourse, tab, threadRetryKey]);
 
   async function submitUnlock() {
     setAuthError('');
@@ -331,7 +370,12 @@ export function AdminDashboard() {
       setNotesBySlug((prev) => {
         const key = courseSlug.toLowerCase();
         const current = prev[key] ?? [];
-        return { ...prev, [key]: [...current, uploadedRes.note] };
+        const existingIdx = current.findIndex((n) => n.id === uploadedRes.note.id);
+        const next =
+          existingIdx >= 0
+            ? current.map((n, i) => (i === existingIdx ? uploadedRes.note : n))
+            : [...current, uploadedRes.note];
+        return { ...prev, [key]: next };
       });
       setUploadStatusBySlug((prev) => ({
         ...prev,
@@ -555,17 +599,22 @@ export function AdminDashboard() {
 
   async function handleSaveStudentDate(st: AdminEnrollmentItem) {
     if (!effectiveGrantSlug || !editingDate || updatingEmail) return;
-    setUpdatingEmail(st.email);
+    const submittedEmail = st.email;
+    const submittedDate = editingDate;
+    const submittedRev = editRevRef.current;
+    setUpdatingEmail(submittedEmail);
     setStudentsActionError('');
     try {
       await adminEnrollmentsApi.grant({
-        email: st.email,
+        email: submittedEmail,
         fullName: st.fullName,
         courseSlug: effectiveGrantSlug,
-        expiresAt: new Date(`${editingDate}T23:59:59Z`).toISOString(),
+        expiresAt: new Date(`${submittedDate}T23:59:59Z`).toISOString(),
       });
-      setEditingEmail(null);
-      setEditingDate('');
+      if (editRevRef.current === submittedRev) {
+        setEditingEmail((curr) => (curr === submittedEmail ? null : curr));
+        setEditingDate((curr) => (curr === submittedDate ? '' : curr));
+      }
       await refreshStudents(effectiveGrantSlug);
     } catch (err) {
       setStudentsActionError(
@@ -638,14 +687,22 @@ export function AdminDashboard() {
       setDraftsBySlug((prev) =>
         prev[targetSlug] === submittedText ? { ...prev, [targetSlug]: '' } : prev
       );
-      setCountsBySlug((prev) => ({ ...prev, [targetSlug]: (prev[targetSlug] ?? 0) + 1 }));
+      const countsVer = countsMutationVersionRef.current;
+      messagesApi
+        .counts()
+        .then((countsRes) => {
+          if (countsMutationVersionRef.current === countsVer) {
+            setCountsBySlug(countsRes.countsBySlug ?? {});
+          }
+        })
+        .catch(() => {});
       if (selectedSlugRef.current === targetSlug) {
         if (loadedThreadRef.current && loadedThreadRef.current.slug === targetSlug) {
-          setLoadedThread((prev) =>
-            prev && prev.slug === targetSlug
-              ? { slug: targetSlug, list: [...prev.list, nextItem] }
-              : prev
-          );
+          setLoadedThread((prev) => {
+            if (!prev || prev.slug !== targetSlug) return prev;
+            if (prev.list.some((item) => item.id === nextItem.id)) return prev;
+            return { slug: targetSlug, list: [...prev.list, nextItem] };
+          });
         } else {
           const fetchVer = msgMutationVersionRef.current[targetSlug] ?? 0;
           messagesApi
@@ -723,11 +780,16 @@ export function AdminDashboard() {
       msgMutationVersionRef.current[targetSlug] =
         (msgMutationVersionRef.current[targetSlug] ?? 0) + 1;
       countsMutationVersionRef.current += 1;
+      const countsVer = countsMutationVersionRef.current;
       setReplyError('');
-      setCountsBySlug((prev) => ({
-        ...prev,
-        [targetSlug]: Math.max(0, (prev[targetSlug] ?? 1) - 1)
-      }));
+      messagesApi
+        .counts()
+        .then((countsRes) => {
+          if (countsMutationVersionRef.current === countsVer) {
+            setCountsBySlug(countsRes.countsBySlug ?? {});
+          }
+        })
+        .catch(() => {});
       if (selectedSlugRef.current === targetSlug) {
         setLoadedThread((prev) =>
           prev && prev.slug === targetSlug
@@ -958,6 +1020,32 @@ export function AdminDashboard() {
             <Image src="/images/swapnil-portrait.jpeg" alt="Swapnil Boruah" width={36} height={36} className="adm-avatar" />
           </div>
         </header>
+
+        {coursesLoadError || notesLoadError ? (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-xs text-red-400">
+            <span>{coursesLoadError || notesLoadError}</span>
+            <div className="flex items-center gap-2">
+              {coursesLoadError ? (
+                <button
+                  type="button"
+                  onClick={() => setCoursesRetryKey((k) => k + 1)}
+                  className="cursor-pointer rounded border border-red-400/40 px-2.5 py-1 font-semibold text-red-300 hover:bg-red-500/20"
+                >
+                  Retry courses
+                </button>
+              ) : null}
+              {notesLoadError ? (
+                <button
+                  type="button"
+                  onClick={() => setNotesRetryKey((k) => k + 1)}
+                  className="cursor-pointer rounded border border-red-400/40 px-2.5 py-1 font-semibold text-red-300 hover:bg-red-500/20"
+                >
+                  Retry notes
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
 
         {tab === 'overview' ? (() => {
           const series = analytics?.series ?? [];
@@ -1377,6 +1465,92 @@ export function AdminDashboard() {
 
         {tab === 'students' ? (
           <div className="space-y-6">
+            <div className="adm-card space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="adm-card-label">Course Admissions</span>
+                  <h2 className="mt-1 text-lg font-semibold text-[var(--color-ink)]">
+                    Enroll Button (ON / OFF)
+                  </h2>
+                  <p className="text-xs text-[var(--color-muted)]">
+                    Turn enrollment OFF to pause new purchases on a course page. Students who already purchased keep full access in their account.
+                  </p>
+                </div>
+              </div>
+              {enrollToggleError ? (
+                <p className="portal-error" role="alert">
+                  {enrollToggleError}
+                </p>
+              ) : null}
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {backendCourses.map((course) => {
+                  const isEnabled = course.enrollEnabled !== false;
+                  const busy = Boolean(togglingEnrollSlugs[course.slug]);
+                  return (
+                    <div
+                      key={course.slug}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper)] px-4 py-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-[var(--color-ink)]">
+                          {course.title}
+                        </p>
+                        <p className="text-xs text-[var(--color-muted)]">
+                          {isEnabled ? 'Enroll button is ON (open)' : 'Enroll button is OFF (closed)'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={isEnabled}
+                        aria-label={`Toggle enrollment for ${course.title}`}
+                        disabled={busy}
+                        onClick={async () => {
+                          const next = !isEnabled;
+                          const seq = (enrollToggleSeqRef.current[course.slug] ?? 0) + 1;
+                          enrollToggleSeqRef.current[course.slug] = seq;
+                          setEnrollToggleError('');
+                          setTogglingEnrollSlugs((prev) => ({ ...prev, [course.slug]: true }));
+                          try {
+                            const res = await adminEnrollmentsApi.setEnrollStatus({
+                              courseSlug: course.slug,
+                              enrollEnabled: next
+                            });
+                            if (enrollToggleSeqRef.current[course.slug] !== seq) return;
+                            setBackendCourses((prev) =>
+                              prev.map((c) =>
+                                c.slug === course.slug ? { ...c, enrollEnabled: res.enrollEnabled } : c
+                              )
+                            );
+                          } catch (err) {
+                            if (enrollToggleSeqRef.current[course.slug] !== seq) return;
+                            setEnrollToggleError(
+                              err instanceof ApiError
+                                ? err.message
+                                : 'Could not update enrollment status.'
+                            );
+                          } finally {
+                            setTogglingEnrollSlugs((prev) => {
+                              const copy = { ...prev };
+                              delete copy[course.slug];
+                              return copy;
+                            });
+                          }
+                        }}
+                        className={`shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                          isEnabled
+                            ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/40 hover:bg-emerald-500/25'
+                            : 'bg-red-500/15 text-red-400 border border-red-500/40 hover:bg-red-500/25'
+                        }`}
+                      >
+                        {busy ? 'Saving…' : isEnabled ? 'ON' : 'OFF'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="grid gap-6 lg:grid-cols-2">
               <form onSubmit={handleGrantSubmit} className="adm-card space-y-4">
                 <div>
@@ -1597,7 +1771,10 @@ export function AdminDashboard() {
                                     <input
                                       type="date"
                                       value={editingDate}
-                                      onChange={(e) => setEditingDate(e.target.value)}
+                                      onChange={(e) => {
+                                        editRevRef.current += 1;
+                                        setEditingDate(e.target.value);
+                                      }}
                                       className="h-8 rounded border border-[var(--color-rule-2)] bg-[var(--color-paper)] px-2 text-xs text-[var(--color-ink)]"
                                     />
                                     <button
@@ -1611,6 +1788,7 @@ export function AdminDashboard() {
                                     <button
                                       type="button"
                                       onClick={() => {
+                                        editRevRef.current += 1;
                                         setEditingEmail(null);
                                         setEditingDate('');
                                       }}
@@ -1644,6 +1822,7 @@ export function AdminDashboard() {
                                     type="button"
                                     disabled={isBusy}
                                     onClick={() => {
+                                      editRevRef.current += 1;
                                       setEditingEmail(st.email);
                                       setEditingDate(
                                         st.currentPeriodEnd
@@ -1716,26 +1895,43 @@ export function AdminDashboard() {
             </aside>
 
             {selectedCourse ? (
-              <CourseChatPanel
-                key={selectedCourse.slug}
-                title={`${selectedCourse.name} — Student Messages`}
-                subtitle="Replies sync to Student Course Messenger"
-                messages={visibleMessages}
-                viewerRole="admin"
-                inputValue={replyText}
-                onInputChange={(val) => {
-                  setDraftsBySlug((prev) => ({ ...prev, [selectedCourse.slug]: val }));
-                }}
-                onSend={sendAdminReply}
-                onEditMessage={handleEditAdminMessage}
-                onDeleteMessage={handleDeleteAdminMessage}
-                placeholder={`Reply as Swapnil Boruah in ${selectedCourse.name}...`}
-                sendLabel="Reply"
-                disabled={!isThreadReady}
-                loading={!isThreadReady}
-                error={replyError}
-                heightClassName="h-[560px] rounded-none border-0"
-              />
+              <div className="flex flex-col">
+                {!isThreadReady && replyError && !threadLoading ? (
+                  <div className="flex items-center justify-between gap-3 border-b border-red-500/30 bg-red-500/10 px-4 py-2.5 text-xs text-red-400">
+                    <span>{replyError}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReplyError('');
+                        setThreadRetryKey((k) => k + 1);
+                      }}
+                      className="shrink-0 cursor-pointer rounded border border-red-400/40 px-2.5 py-1 font-semibold text-red-300 hover:bg-red-500/20"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                ) : null}
+                <CourseChatPanel
+                  key={selectedCourse.slug}
+                  title={`${selectedCourse.name} — Student Messages`}
+                  subtitle="Replies sync to Student Course Messenger"
+                  messages={visibleMessages}
+                  viewerRole="admin"
+                  inputValue={replyText}
+                  onInputChange={(val) => {
+                    setDraftsBySlug((prev) => ({ ...prev, [selectedCourse.slug]: val }));
+                  }}
+                  onSend={sendAdminReply}
+                  onEditMessage={handleEditAdminMessage}
+                  onDeleteMessage={handleDeleteAdminMessage}
+                  placeholder={`Reply as Swapnil Boruah in ${selectedCourse.name}...`}
+                  sendLabel="Reply"
+                  disabled={!isThreadReady || threadLoading}
+                  loading={threadLoading}
+                  error={replyError}
+                  heightClassName="h-[560px] rounded-none border-0"
+                />
+              </div>
             ) : (
               <div className="flex h-[560px] items-center justify-center p-6 text-sm text-[var(--color-muted)]">
                 No course channels yet. Courses added from WordPress will appear here.

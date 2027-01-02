@@ -834,11 +834,13 @@ export default function StringTieFooter({
       setOpen(true)
     }
     const waitingDelay = s.intent === "sealed" && (!started || now < s.holdUntil)
+    const ptrActive =
+      Boolean(s.ptr) && (Math.abs(s.ptr!.vx) >= 0.05 || Math.abs(s.ptr!.vy) >= 0.05)
     const settled =
       s.reduced ||
       (!waitingDelay &&
         !s.drag &&
-        !s.ptr &&
+        !ptrActive &&
         Math.abs(s.wind - target) < 0.0005)
     if (s.visible && (!settled || waitingDelay)) {
       s.raf = requestAnimationFrame(loop)
@@ -862,6 +864,8 @@ export default function StringTieFooter({
       wake()
     }
     mq?.addEventListener?.("change", onMq)
+    const onScroll = () => wake()
+    window.addEventListener("scroll", onScroll, { passive: true })
 
     measure()
     const root = rootRef.current
@@ -894,6 +898,7 @@ export default function StringTieFooter({
       io?.disconnect()
       ro?.disconnect()
       mq?.removeEventListener?.("change", onMq)
+      window.removeEventListener("scroll", onScroll)
       cancelAnimationFrame(s.raf)
       s.raf = 0
       s.visible = false
@@ -961,7 +966,7 @@ export default function StringTieFooter({
   }
   const onCordDown = (e: React.PointerEvent<SVGPathElement>) => {
     const s = sim.current
-    if (!s.rope) return
+    if (!s.rope || s.reduced) return
     const p = toLocal(e)
     const i = nearestFree(s.rope, p.x, p.y, s.wind * (SEGMENTS + 1), 30)
     if (i < 0) return
@@ -992,6 +997,7 @@ export default function StringTieFooter({
     const prev = s.ptr
     const cap = (v: number) => Math.max(-14, Math.min(14, v))
     s.ptr = { x: p.x, y: p.y, vx: prev ? cap(p.x - prev.x) : 0, vy: prev ? cap(p.y - prev.y) : 0 }
+    wake()
   }
 
   const style = {

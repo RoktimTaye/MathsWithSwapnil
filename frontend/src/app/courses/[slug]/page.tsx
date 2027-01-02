@@ -115,6 +115,7 @@ export default async function CourseDetailPage({ params }: { params: Promise<{ s
                   slug={subject.slug}
                   courseName={subject.name}
                   priceInr={subject.price}
+                  initialEnrollEnabled={detail ? detail.enrollEnabled : true}
                 />
               </div>
             </div>

@@ -84,8 +84,14 @@ export function useAsyncAction({
       .then(
         () => settle("success"),
         (error: unknown) => {
-          fail.current?.(error);
-          settle("error");
+          if (!alive.current || id !== runId.current) return;
+          try {
+            fail.current?.(error);
+          } catch {
+            // Ensure settlement still runs if onError throws
+          } finally {
+            settle("error");
+          }
         },
       );
   }, [clear, resetAfter]);

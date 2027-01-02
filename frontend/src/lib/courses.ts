@@ -49,47 +49,65 @@ export function mapBackendCourseToSubject(
   };
 }
 
+const BACKEND_FETCH_TIMEOUT_MS = 10000;
+
 export async function fetchCoursesFromBackend(): Promise<Subject[]> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), BACKEND_FETCH_TIMEOUT_MS);
   try {
-    const res = await fetch(`${API_URL}/api/courses`, { cache: 'no-store' });
+    const res = await fetch(`${API_URL}/api/courses`, {
+      cache: 'no-store',
+      signal: controller.signal
+    });
     if (!res.ok) return [];
     const data = (await res.json()) as { courses?: BackendCourse[] };
     return (data.courses ?? []).map((c, idx) => mapBackendCourseToSubject(c, idx));
   } catch {
     return [];
+  } finally {
+    clearTimeout(timer);
   }
 }
 
 export async function fetchCourseDetailFromBackend(slug: string): Promise<{
   subject: Subject;
   enrolled: boolean;
+  enrollEnabled: boolean;
   modules: BackendModule[];
   lessons: BackendLesson[];
   descriptionHtml: string | null;
 } | null> {
-  const res = await fetch(`${API_URL}/api/courses/${encodeURIComponent(slug)}`, {
-    cache: 'no-store'
-  });
-  if (res.status === 404) return null;
-  if (!res.ok) {
-    throw new Error(`Failed to fetch course (${res.status})`);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), BACKEND_FETCH_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${API_URL}/api/courses/${encodeURIComponent(slug)}`, {
+      cache: 'no-store',
+      signal: controller.signal
+    });
+    if (res.status === 404) return null;
+    if (!res.ok) {
+      throw new Error(`Failed to fetch course (${res.status})`);
+    }
+    const data = (await res.json()) as {
+      course?: BackendCourse;
+      enrolled?: boolean;
+      modules?: BackendModule[];
+      lessons?: BackendLesson[];
+    };
+    if (!data?.course) {
+      throw new Error('Invalid course payload from backend');
+    }
+    const modules = data.modules ?? [];
+    const lessons = data.lessons ?? [];
+    return {
+      subject: mapBackendCourseToSubject(data.course, 0, modules, lessons),
+      enrolled: Boolean(data.enrolled),
+      enrollEnabled: data.course.enrollEnabled !== false,
+      modules,
+      lessons,
+      descriptionHtml: data.course.description ?? null
+    };
+  } finally {
+    clearTimeout(timer);
   }
-  const data = (await res.json()) as {
-    course?: BackendCourse;
-    enrolled?: boolean;
-    modules?: BackendModule[];
-    lessons?: BackendLesson[];
-  };
-  if (!data?.course) {
-    throw new Error('Invalid course payload from backend');
-  }
-  const modules = data.modules ?? [];
-  const lessons = data.lessons ?? [];
-  return {
-    subject: mapBackendCourseToSubject(data.course, 0, modules, lessons),
-    enrolled: Boolean(data.enrolled),
-    modules,
-    lessons,
-    descriptionHtml: data.course.description ?? null
-  };
 }

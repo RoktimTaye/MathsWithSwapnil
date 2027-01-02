@@ -32,6 +32,8 @@ type CourseChatPanelProps = {
   className?: string;
   onClose?: () => void;
   welcomeMessage?: string;
+  showCount?: boolean;
+  compact?: boolean;
 };
 
 function getInitials(name: string): string {
@@ -59,7 +61,9 @@ export function CourseChatPanel({
   heightClassName = 'h-[480px] sm:h-[520px]',
   className = '',
   onClose,
-  welcomeMessage
+  welcomeMessage,
+  showCount = true,
+  compact = false
 }: CourseChatPanelProps) {
   const scrollWrapRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -194,9 +198,14 @@ export function CourseChatPanel({
       )}
     >
       {/* Header */}
-      <div className="flex shrink-0 items-center justify-between gap-2 rounded-t-[var(--radius-card)] border-b border-[var(--color-rule)] bg-[var(--color-paper-2)] px-3.5 py-3 sm:px-4">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <Avatar className="h-9 w-9">
+      <div
+        className={cn(
+          'flex shrink-0 items-center justify-between gap-2 rounded-t-[var(--radius-card)] border-b border-[var(--color-rule)] bg-[var(--color-paper-2)]',
+          compact ? 'px-3 py-2' : 'px-3.5 py-3 sm:px-4'
+        )}
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <Avatar className={compact ? 'h-7 w-7' : 'h-9 w-9'}>
             {viewerRole === 'student' ? (
               <AvatarImage src="/images/swapnil-portrait.jpeg" alt="Swapnil Boruah" />
             ) : (
@@ -206,14 +215,22 @@ export function CourseChatPanel({
             )}
           </Avatar>
           <div className="min-w-0">
-            <h3 className="truncate text-sm font-bold text-foreground">{title}</h3>
-            {subtitle ? <p className="truncate text-xs text-muted-foreground">{subtitle}</p> : null}
+            <h3 className={cn('truncate font-bold text-foreground', compact ? 'text-xs' : 'text-sm')}>
+              {title}
+            </h3>
+            {subtitle ? (
+              <p className={cn('truncate text-muted-foreground', compact ? 'text-[10px]' : 'text-xs')}>
+                {subtitle}
+              </p>
+            ) : null}
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <span className="num rounded-full border border-[var(--color-rule-2)] bg-[var(--color-surface-card)] px-2.5 py-0.5 text-[11px] font-semibold text-muted-foreground">
-            {messages.length} {messages.length === 1 ? 'msg' : 'msgs'}
-          </span>
+          {showCount ? (
+            <span className="num rounded-full border border-[var(--color-rule-2)] bg-[var(--color-surface-card)] px-2.5 py-0.5 text-[11px] font-semibold text-muted-foreground">
+              {messages.length} {messages.length === 1 ? 'msg' : 'msgs'}
+            </span>
+          ) : null}
           {onClose ? (
             <button
               type="button"
@@ -243,7 +260,10 @@ export function CourseChatPanel({
               role="log"
               aria-live="polite"
               aria-label={title}
-              className="flex min-h-full flex-col justify-end space-y-3 p-3 pb-5 sm:p-4 sm:pb-6"
+              className={cn(
+                'flex min-h-full flex-col justify-end',
+                compact ? 'space-y-2 p-2.5 pb-3' : 'space-y-3 p-3 pb-5 sm:p-4 sm:pb-6'
+              )}
             >
               {loading ? (
                 <p className="py-8 text-center text-sm text-muted-foreground">
@@ -271,7 +291,7 @@ export function CourseChatPanel({
                         isOwn ? 'flex-row-reverse' : 'flex-row'
                       )}
                     >
-                      <Avatar className="h-7 w-7">
+                      <Avatar className={compact ? 'h-6 w-6' : 'h-7 w-7'}>
                         {isAdmin ? (
                           <AvatarImage src="/images/swapnil-portrait.jpeg" alt={msg.senderName} />
                         ) : (
@@ -295,7 +315,8 @@ export function CourseChatPanel({
 
                         <div
                           className={cn(
-                            'chat-bubble w-fit max-w-full rounded-2xl px-3.5 py-2 text-sm leading-relaxed shadow-xs break-words [overflow-wrap:anywhere]',
+                            'chat-bubble w-fit max-w-full rounded-2xl shadow-xs break-words [overflow-wrap:anywhere]',
+                            compact ? 'px-2.5 py-1.5 text-xs leading-snug' : 'px-3.5 py-2 text-sm leading-relaxed',
                             isOwn
                               ? 'rounded-br-xs bg-[#ff0000] text-[#fffbfa]'
                               : 'rounded-bl-xs border border-[var(--color-rule)] bg-[var(--color-surface-card)] text-foreground'
@@ -391,7 +412,12 @@ export function CourseChatPanel({
       </div>
 
       {/* Composer + Emoji Picker */}
-      <div className="relative z-20 shrink-0 rounded-b-[var(--radius-card)] border-t border-[var(--color-rule)] bg-[var(--color-surface-card)] p-2.5 sm:p-3">
+      <div
+        className={cn(
+          'relative z-20 shrink-0 rounded-b-[var(--radius-card)] border-t border-[var(--color-rule)] bg-[var(--color-surface-card)]',
+          compact ? 'p-2' : 'p-2.5 sm:p-3'
+        )}
+      >
         {showEmojis ? (
           <div
             role="dialog"
@@ -429,9 +455,12 @@ export function CourseChatPanel({
             aria-expanded={showEmojis}
             disabled={disabled}
             onClick={() => setShowEmojis((prev) => !prev)}
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--color-rule-2)] bg-[var(--color-paper)] text-muted-foreground transition-colors hover:border-[var(--color-accent)] hover:text-foreground disabled:opacity-50"
+            className={cn(
+              'flex shrink-0 items-center justify-center rounded-full border border-[var(--color-rule-2)] bg-[var(--color-paper)] text-muted-foreground transition-colors hover:border-[var(--color-accent)] hover:text-foreground disabled:opacity-50',
+              compact ? 'h-9 w-9' : 'h-11 w-11'
+            )}
           >
-            <Smile className="h-5 w-5" />
+            <Smile className={compact ? 'h-4 w-4' : 'h-5 w-5'} />
           </button>
 
           <input
@@ -441,7 +470,10 @@ export function CourseChatPanel({
             value={inputValue}
             onChange={(e) => onInputChange(e.target.value)}
             disabled={disabled}
-            className="min-h-[44px] min-w-0 flex-1 rounded-full border border-[var(--color-rule-2)] bg-[var(--color-paper)] px-3.5 text-base text-foreground placeholder:text-muted-foreground focus:border-[var(--color-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)] sm:px-4 sm:text-sm"
+            className={cn(
+              'min-w-0 flex-1 rounded-full border border-[var(--color-rule-2)] bg-[var(--color-paper)] text-foreground placeholder:text-muted-foreground focus:border-[var(--color-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)]',
+              compact ? 'min-h-[36px] px-3 text-xs sm:text-xs' : 'min-h-[44px] px-3.5 text-base sm:px-4 sm:text-sm'
+            )}
           />
 
           <FoldSend
@@ -451,9 +483,9 @@ export function CourseChatPanel({
             pendingLabel="Sending"
             successLabel="Sent"
             retryLabel="Retry"
-            width={92}
-            height={44}
-            radius={15}
+            width={compact ? 74 : 92}
+            height={compact ? 36 : 44}
+            radius={compact ? 12 : 15}
             foldDuration={480}
             flightDuration={570}
             resetDelay={1700}

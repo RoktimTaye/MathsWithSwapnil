@@ -45,31 +45,76 @@ const ALLOWED_YT_HOSTS = new Set([
   'www.youtube-nocookie.com'
 ]);
 
-const YT_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
+const ALLOWED_VIMEO_HOSTS = new Set(['vimeo.com', 'www.vimeo.com', 'player.vimeo.com']);
 
-function toEmbedUrl(provider: string | null | undefined, ref: string | null | undefined): string | null {
+const YT_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
+const VIMEO_ID_RE = /^\d{5,15}$/;
+
+type LessonMedia = { kind: 'iframe' | 'video'; src: string };
+
+function resolveLessonVideo(
+  provider: string | null | undefined,
+  ref: string | null | undefined
+): LessonMedia | null {
   if (!ref) return null;
   const trimmed = ref.trim();
   if ((provider === 'youtube' || !provider) && YT_ID_RE.test(trimmed)) {
-    return `https://www.youtube-nocookie.com/embed/${trimmed}`;
+    return { kind: 'iframe', src: `https://www.youtube-nocookie.com/embed/${trimmed}` };
   }
+  if (provider === 'vimeo' && VIMEO_ID_RE.test(trimmed)) {
+    return { kind: 'iframe', src: `https://player.vimeo.com/video/${trimmed}` };
+  }
+
+  let candidateUrl = trimmed;
+  if (provider === 'embed' && trimmed.startsWith('<')) {
+    const srcMatch = /\bsrc=["'](https:\/\/[^"']+)["']/i.exec(trimmed);
+    if (!srcMatch?.[1]) return null;
+    candidateUrl = srcMatch[1];
+  }
+
   try {
-    const u = new URL(trimmed);
-    if (u.protocol !== 'https:' || !ALLOWED_YT_HOSTS.has(u.hostname.toLowerCase())) {
-      return null;
+    const u = new URL(candidateUrl);
+    if (u.protocol !== 'https:') return null;
+    const host = u.hostname.toLowerCase();
+
+    if (ALLOWED_YT_HOSTS.has(host)) {
+      let videoId = u.searchParams.get('v');
+      if (!videoId && host === 'youtu.be') {
+        videoId = u.pathname.split('/').filter(Boolean)[0] ?? null;
+      }
+      if (!videoId && u.pathname.includes('/live/')) {
+        videoId = u.pathname.split('/live/')[1]?.split('/')[0] ?? null;
+      }
+      if (!videoId && u.pathname.includes('/embed/')) {
+        videoId = u.pathname.split('/embed/')[1]?.split('/')[0] ?? null;
+      }
+      if (videoId && YT_ID_RE.test(videoId)) {
+        return { kind: 'iframe', src: `https://www.youtube-nocookie.com/embed/${videoId}` };
+      }
     }
-    let videoId = u.searchParams.get('v');
-    if (!videoId && u.hostname.toLowerCase() === 'youtu.be') {
-      videoId = u.pathname.split('/').filter(Boolean)[0] ?? null;
+
+    if (ALLOWED_VIMEO_HOSTS.has(host)) {
+      const segments = u.pathname.split('/').filter(Boolean);
+      const videoIdx = segments.indexOf('video');
+      const id = videoIdx >= 0 ? (segments[videoIdx + 1] ?? '') : (segments[0] ?? '');
+      const pathHash = videoIdx < 0 && segments[1] && /^[a-f0-9]+$/i.test(segments[1]) ? segments[1] : null;
+      const hash = u.searchParams.get('h') || pathHash;
+      if (VIMEO_ID_RE.test(id)) {
+        return {
+          kind: 'iframe',
+          src: hash
+            ? `https://player.vimeo.com/video/${id}?h=${encodeURIComponent(hash)}`
+            : `https://player.vimeo.com/video/${id}`
+        };
+      }
     }
-    if (!videoId && u.pathname.includes('/live/')) {
-      videoId = u.pathname.split('/live/')[1]?.split('/')[0] ?? null;
+
+    if (host === 'iframe.mediadelivery.net') {
+      return { kind: 'iframe', src: u.toString() };
     }
-    if (!videoId && u.pathname.includes('/embed/')) {
-      videoId = u.pathname.split('/embed/')[1]?.split('/')[0] ?? null;
-    }
-    if (videoId && YT_ID_RE.test(videoId)) {
-      return `https://www.youtube-nocookie.com/embed/${videoId}`;
+
+    if (provider === 'mp4' || (provider === 'external' && /\.mp4($|\?)/i.test(u.pathname))) {
+      return { kind: 'video', src: u.toString() };
     }
   } catch {
     return null;
@@ -196,11 +241,18 @@ export function CoursePlayer({
   const [completedIds, setCompletedIds] = useState<string[]>([]);
   const [toolTab, setToolTab] = useState<ToolTab>('video');
   const [chatOpen, setChatOpen] = useState(false);
+  const [unreadAdminCount, setUnreadAdminCount] = useState(0);
+  const chatOpenRef = useRef(chatOpen);
+  useEffect(() => {
+    chatOpenRef.current = chatOpen;
+  }, [chatOpen]);
   const [subChecked, setSubChecked] = useState(false);
   const [subError, setSubError] = useState(false);
   const [subRetryKey, setSubRetryKey] = useState(0);
   const [subscription, setSubscription] = useState<SubscriptionRecord | null>(null);
   const [courseNotes, setCourseNotes] = useState<CourseNoteItem[]>([]);
+  const [notesError, setNotesError] = useState(false);
+  const [notesRetryKey, setNotesRetryKey] = useState(0);
   const toolTabRefs = useRef<Record<ToolTab, HTMLButtonElement | null>>({
     video: null,
     notes: null,
@@ -232,6 +284,9 @@ export function CoursePlayer({
 
   useEffect(() => {
     let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) setNotesError(false);
+    });
     notesApi
       .list()
       .then((res) => {
@@ -240,14 +295,18 @@ export function CoursePlayer({
           (n) => n.courseSlug.toLowerCase() === subject.slug.toLowerCase()
         );
         setCourseNotes(matched);
+        setNotesError(false);
       })
       .catch(() => {
-        if (!cancelled) setCourseNotes([]);
+        if (!cancelled) {
+          setCourseNotes([]);
+          setNotesError(true);
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [subject.slug, subRetryKey]);
+  }, [subject.slug, subRetryKey, notesRetryKey]);
 
   useEffect(() => {
     let cancelled = false;
@@ -264,10 +323,14 @@ export function CoursePlayer({
         setSubscription(match);
         setSubError(false);
       })
-      .catch(() => {
+      .catch((err) => {
         if (!cancelled) {
           setSubscription(null);
-          setSubError(true);
+          if (err instanceof ApiError && err.status === 401) {
+            setSubError(false);
+          } else {
+            setSubError(true);
+          }
         }
       })
       .finally(() => {
@@ -302,17 +365,45 @@ export function CoursePlayer({
           ) {
             return;
           }
-          setMessages(
-            (res.messages ?? []).map((m) => ({
+          setMessages((prev) => {
+            const prevMap = new Map(prev.map((p) => [p.id, p]));
+            const nextList: CourseMessage[] = (res.messages ?? []).map((m) => ({
               id: m.id,
               sender: m.sender,
               senderName: m.senderName,
               lessonTitle: m.lessonTitle,
               text: m.text,
-              sentAt: new Date(m.sentAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-            }))
-          );
+              sentAt: new Date(m.sentAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+              edited: Boolean((m as { edited?: boolean }).edited ?? prevMap.get(m.id)?.edited)
+            }));
+            return nextList;
+          });
           setMsgError('');
+
+          const adminMsgs = (res.messages ?? []).filter((m) => m.sender === 'admin');
+          const seenKey = `mws-seen-admin-${subject.slug}`;
+          try {
+            if (chatOpenRef.current) {
+              const latestId = adminMsgs.at(-1)?.id ?? '';
+              if (latestId) localStorage.setItem(seenKey, latestId);
+              setUnreadAdminCount(0);
+            } else if (adminMsgs.length > 0) {
+              const lastSeenId = localStorage.getItem(seenKey) || '';
+              if (!lastSeenId) {
+                // First visit: establish baseline so historical replies don't trigger a false alert
+                localStorage.setItem(seenKey, adminMsgs[adminMsgs.length - 1].id);
+                setUnreadAdminCount(0);
+              } else {
+                const seenIdx = adminMsgs.findIndex((m) => m.id === lastSeenId);
+                const unread = seenIdx === -1 ? adminMsgs.length : adminMsgs.length - 1 - seenIdx;
+                setUnreadAdminCount(Math.max(0, unread));
+              }
+            } else {
+              setUnreadAdminCount(0);
+            }
+          } catch {
+            // ignore storage errors
+          }
         })
         .catch(() => {
           if (!cancelled && reqSeq === latestMsgFetchSeqRef.current) {
@@ -323,13 +414,7 @@ export function CoursePlayer({
 
     fetchMessages();
 
-    if (!chatOpen) {
-      return () => {
-        cancelled = true;
-      };
-    }
-
-    const timer = window.setInterval(fetchMessages, 8000);
+    const timer = window.setInterval(fetchMessages, chatOpen ? 8000 : 12000);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
@@ -418,25 +503,6 @@ export function CoursePlayer({
   }, [canWatchLesson, activeLesson?.id, subject.slug, backendLessons, lessonRetryKey]);
 
   const canAccessActiveQuiz = Boolean(hasActiveSubscription || activeQuizMeta?.isFreePreview);
-
-  useEffect(() => {
-    let cancelled = false;
-    notesApi
-      .list()
-      .then((res) => {
-        if (cancelled) return;
-        const matched = (res.notes ?? []).filter(
-          (n) => n.courseSlug.toLowerCase() === subject.slug.toLowerCase()
-        );
-        setCourseNotes(matched);
-      })
-      .catch(() => {
-        if (!cancelled) setCourseNotes([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [subject.slug, subRetryKey]);
 
   useEffect(() => {
     let cancelled = false;
@@ -702,17 +768,34 @@ export function CoursePlayer({
                         <Link href={`/courses/${subject.slug}`} className="button button-red">
                           {subscription ? `Renew for ₹${subject.price}` : `Enroll Now — ₹${subject.price}`}
                         </Link>
-                        <Link href={`/login?returnTo=${encodeURIComponent(`/learn/${subject.slug}`)}`} className="button button-outline">
+                        <Link
+                          href={`/login?returnTo=${encodeURIComponent(
+                            activeLesson?.id
+                              ? `/learn/${subject.slug}?lesson=${encodeURIComponent(activeLesson.id)}`
+                              : `/learn/${subject.slug}`
+                          )}`}
+                          className="button button-outline"
+                        >
                           Student Login
                         </Link>
                       </div>
                     </>
                   ) : (() => {
-                    const embedUrl = toEmbedUrl(activeLessonDetail?.videoProvider, activeLessonDetail?.videoRef);
-                    if (embedUrl) {
+                    const media = resolveLessonVideo(activeLessonDetail?.videoProvider, activeLessonDetail?.videoRef);
+                    if (media?.kind === 'video') {
+                      return (
+                        <video
+                          src={media.src}
+                          controls
+                          playsInline
+                          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', background: '#000' }}
+                        />
+                      );
+                    }
+                    if (media?.kind === 'iframe') {
                       return (
                         <iframe
-                          src={embedUrl}
+                          src={media.src}
                           title={activeLesson?.title || 'Lesson video'}
                           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                           sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
@@ -827,6 +910,17 @@ export function CoursePlayer({
                           __html: sanitizeLessonHtml(activeLessonDetail.contentHtml)
                         }}
                       />
+                    ) : notesError ? (
+                      <div className="mt-2 flex items-center justify-between gap-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-400">
+                        <span>Unable to load course notes right now.</span>
+                        <button
+                          type="button"
+                          onClick={() => setNotesRetryKey((k) => k + 1)}
+                          className="shrink-0 cursor-pointer rounded border border-red-400/40 px-2.5 py-1 font-semibold text-red-300 hover:bg-red-500/20"
+                        >
+                          Retry
+                        </button>
+                      </div>
                     ) : !activeLessonDetail?.files?.length && courseNotes.length === 0 ? (
                       <p>No notes uploaded for this lesson yet.</p>
                     ) : null}
@@ -884,6 +978,7 @@ export function CoursePlayer({
                         type="button"
                         className={`course-filter-pill${qz.id === activeQuizMeta?.id ? ' is-active' : ''}`}
                         onClick={() => {
+                          if (qz.id === selectedQuizId) return;
                           setSelectedQuizId(qz.id);
                           setAnswers({});
                           setSubmitted(false);
@@ -1218,9 +1313,23 @@ export function CoursePlayer({
 
       <FloatingDoubtWidget
         open={chatOpen}
-        onOpenChange={setChatOpen}
+        onOpenChange={(nextOpen) => {
+          setChatOpen(nextOpen);
+          if (nextOpen) {
+            const latestAdminId = messages.filter((m) => m.sender === 'admin').at(-1)?.id;
+            if (latestAdminId) {
+              try {
+                localStorage.setItem(`mws-seen-admin-${subject.slug}`, latestAdminId);
+              } catch {
+                // ignore storage errors
+              }
+            }
+            setUnreadAdminCount(0);
+          }
+        }}
         courseName={subject.name}
         messages={messages}
+        unreadAdminCount={unreadAdminCount}
         inputValue={msgInput}
         onInputChange={setMsgInput}
         onSend={sendStudentMessage}

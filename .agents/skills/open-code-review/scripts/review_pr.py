@@ -34,9 +34,11 @@ def target(value, repo):
 
 
 def command(*args, cwd=None, env=None):
-    result = subprocess.run(args, cwd=cwd, env=env, text=True, stdout=subprocess.PIPE)
+    result = subprocess.run(args, cwd=cwd, env=env, text=True, encoding="utf-8", errors="replace", stdout=subprocess.PIPE)
     if result.returncode:
-        raise ValueError(f"{args[0]} {args[1]} exited {result.returncode} (see stderr)")
+        non_opts = [str(a) for a in args if not str(a).startswith("-")]
+        label = " ".join(non_opts[:2]) if non_opts else str(args[0])
+        raise ValueError(f"{label} exited {result.returncode} (see stderr)")
     return result.stdout.strip()
 
 
@@ -56,7 +58,7 @@ def lookup(number, repo, cwd, env):
 
 def local_remote(repo, env):
     result = subprocess.run(["git", "config", "--local", "--get-regexp", r"^remote\..*\.url$"],
-                            env=env, capture_output=True, text=True)
+                            env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
     pattern = rf"(?:git@github\.com:|(?:https://|ssh://git@)github\.com/){re.escape(repo)}(?:\.git)?/?"
     for line in result.stdout.splitlines():
         _, _, url = line.partition(" ")
@@ -121,7 +123,14 @@ def release(folder, env):
     elif tree in worktrees:
         print("The recorded worktree is missing. Any moved files are left in place but will lose their Git metadata.",
               file=sys.stderr)
-    shutil.rmtree(store)
+    shutil.rmtree(
+        store,
+        **(
+            {"onexc": lambda fn, path, _exc: (os.chmod(path, 0o700), fn(path))}
+            if sys.version_info >= (3, 12)
+            else {"onerror": lambda fn, path, _exc: (os.chmod(path, 0o700), fn(path))}
+        ),
+    )
 
 
 def prepare_review_policy(tree, base, head, env):
@@ -129,7 +138,7 @@ def prepare_review_policy(tree, base, head, env):
     if not home:
         raise ValueError("cannot determine OCR home")
     directory = os.path.join(home, ".opencodereview")
-    config = tree.parent / os.path.normpath(os.path.join(directory, "config.json"))
+    config = Path(directory) / "config.json"
     try:
         settings = json.loads(config.read_bytes(), object_pairs_hook=tuple)
     except FileNotFoundError:
@@ -183,6 +192,13 @@ def review(folder, base, head, background, env):
                     os.killpg(child.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
+            elif os.name == "nt":
+                subprocess.run(
+                    ["taskkill", "/F", "/T", "/PID", str(child.pid)],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    check=False,
+                )
             else:
                 child.terminate()
             child.wait()
@@ -248,18 +264,18 @@ def run(number, repo, background, env, offline):
         step = "verify_snapshot"
         verify_tree(folder, snapshot["head"], offline)
         code = 0
-    except (OSError, ValueError, KeyboardInterrupt) as error:
+    except (OSError, ValueError, RuntimeError, KeyboardInterrupt) as error:
         summary.update(failed_step=step, error=str(error) or "interrupted")
         if isinstance(error, KeyboardInterrupt):
             code = 130
     finally:
-        if result.is_file():
+        if code == 0 and result.is_file():
             summary["result"] = str(result)
         if summary["result"]:
             try:
                 _, latest = lookup(number, repo, folder, env)
                 summary.update(latest=latest, freshness="current" if latest == summary["snapshot"] else "stale")
-            except (OSError, ValueError, KeyboardInterrupt) as error:
+            except (OSError, ValueError, RuntimeError, KeyboardInterrupt) as error:
                 summary.update(freshness="unverified", freshness_error=str(error) or "interrupted")
                 if isinstance(error, KeyboardInterrupt):
                     summary.setdefault("failed_step", "freshness")

@@ -29,6 +29,7 @@ export type BackendCourse = {
   lessonsCount?: number;
   quizzesCount?: number;
   enrolled?: boolean;
+  enrollEnabled?: boolean;
 };
 
 export type BackendModule = {
@@ -137,6 +138,14 @@ export const adminEnrollmentsApi = {
   }) =>
     apiFetch<{ ok: boolean; imported: number; skipped: number; currentPeriodEnd: string }>(
       '/api/admin/enrollments/import',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      }
+    ),
+  setEnrollStatus: (payload: { courseSlug: string; enrollEnabled: boolean }) =>
+    apiFetch<{ ok: boolean; courseSlug: string; courseId: string; enrollEnabled: boolean }>(
+      '/api/admin/courses/enroll-status',
       {
         method: 'POST',
         body: JSON.stringify(payload)

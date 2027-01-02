@@ -148,7 +148,9 @@ export function StepStack({ steps, marquee = "How It Works", length = 5, aspect 
       const w =
         W < 640
           ? Math.min(W * 0.7, 320, (H * 0.56) / aspect)
-          : Math.min(W * 0.24, 340, (H * 0.52) / aspect);
+          : W < 1024
+            ? Math.min(W * 0.44, 340, (H * 0.54) / aspect)
+            : Math.min(W * 0.24, 340, (H * 0.52) / aspect);
       size = { w, h: w * aspect };
       els.forEach((el) => {
         el.style.width = `${w}px`;
@@ -292,7 +294,7 @@ export function StepStack({ steps, marquee = "How It Works", length = 5, aspect 
           style={{ "--tint": tint, "--tint-ink": tintInk, "--radius": `${radius}px` } as CSSProperties}
         >
           {children}
-          <div className="relative z-10 mx-auto grid max-w-5xl gap-6 px-5 py-16 sm:grid-cols-2">
+          <div className="relative z-10 mx-auto grid max-w-5xl gap-6 px-5 py-16 sm:grid-cols-2" aria-hidden="true">
             {steps.map((step, i) => (
               <div
                 key={i}
@@ -303,6 +305,11 @@ export function StepStack({ steps, marquee = "How It Works", length = 5, aspect 
               </div>
             ))}
           </div>
+          <ol className="sr-only">
+            {steps.map((s, i) => (
+              <li key={i}>{s.label}</li>
+            ))}
+          </ol>
         </div>
       </section>
     );

@@ -93,6 +93,8 @@ export function ReceiptPrinter({
   const [soundOff, setSoundOff] = useState(() => isMuted());
   const order = useRef(426);
   const nextId = useRef(0);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [colWidth, setColWidth] = useState<number | null>(null);
   const feeding = useRef(null as null | { stop: () => void });
   const pendingPrintRef = useRef(false);
   const printTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -114,6 +116,16 @@ export function ReceiptPrinter({
   );
 
   const lines = 16 + items.length;
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const update = () => setColWidth(el.clientWidth);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   useEffect(
     () => () => {
@@ -266,13 +278,16 @@ export function ReceiptPrinter({
   return (
     <MotionConfig reducedMotion="user">
       <div
+        ref={containerRef}
         className={cn(
           "relative grid min-h-[calc(100dvh-120px)] w-full place-items-center overflow-hidden font-sans text-[#2b2a27]",
           className,
         )}
         style={
           {
-            "--u": "min((100vw - 48px) / 440, (100dvh - 140px) / 930)",
+            "--u": colWidth
+              ? `min(${Math.max(220, colWidth - 32)}px / 440, (100dvh - 140px) / 930)`
+              : "min((100vw - 48px) / 440, (100dvh - 140px) / 930)",
           } as CSSProperties
         }
       >
@@ -548,7 +563,7 @@ function Row({ l, r, strong, wrap }: { l: string; r: string; strong?: boolean; w
       className={cn("flex justify-between gap-3", strong && "font-bold")}
       style={{ fontSize: u(strong ? 14 : 11.5) }}
     >
-      <span className="shrink-0">{l}</span>
+      <span className="min-w-0 break-words">{l}</span>
       <span className={wrap ? "min-w-0 break-all text-right" : "shrink-0 tabular-nums"}>{r}</span>
     </div>
   );
@@ -693,7 +708,7 @@ function Paper({
         {validityDays ? <Row l="Validity" r={`${validityDays} days`} /> : null}
         <Rule />
         <Row l="Subtotal" r={money(total)} />
-        {taxRate > 0 ? <Row l={`Tax ${Math.round(taxRate * 100)}%`} r={money(tax)} /> : null}
+        {taxRate > 0 ? <Row l={`Tax ${Number((taxRate * 100).toFixed(4))}%`} r={money(tax)} /> : null}
         <div style={{ height: u(6) }} />
         <Row l="Total Paid" r={money(total + tax)} strong />
         <Rule />

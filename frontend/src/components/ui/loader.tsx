@@ -9,7 +9,8 @@ const emptySubscribe = () => () => {};
 export function LoaderThree({ className }: { className?: string }) {
   const reduceMotion = useReducedMotion();
   const mounted = React.useSyncExternalStore(emptySubscribe, () => true, () => false);
-  const shouldReduce = mounted && Boolean(reduceMotion);
+  const shouldAnimate = mounted && !reduceMotion;
+  const shouldReduce = !shouldAnimate;
 
   const draw = shouldReduce
     ? {}

@@ -61,8 +61,10 @@ This guide documents:
 
 ### Step 3: Deploy Backend (`dev-backend`)
 Deploy `backend/` to your Node host (e.g., Render / Railway / VPS) with:
-- Build command: `npm ci && npm run build`
+- Build command: `npm ci --include=dev && npm run build`
 - Pre-deploy / schema setup (on an empty Neon database before accepting traffic): `npm run db:push` (or `npx drizzle-kit push`) using `DATABASE_URL` / `DATABASE_URL_UNPOOLED`
+  - **Admin account bootstrap:** `backend/src/db/seed.ts` does not create an admin account. After pushing the schema, sign up/sign in once with the instructor account and promote it in Neon (`UPDATE profiles SET role = 'admin' WHERE lower(email) = '<admin-email>';`) so `/adminswapnil` checks pass.
+  - **Existing WordPress student enrollments:** Subscription and course-access checks read Neon `enrollments` only (not WordPress MasterStudy tables). Unexpired MasterStudy enrollments do **not** automatically preserve access after cutover — before accepting live traffic, migrate active students into Neon `enrollments` preserving each enrollment's **original expiry** (using one CSV row per student–course pair — normalize multi-course `course_ids` into separate rows and correct per-enrollment expiry dates rather than relying on a single bulk duration or 30-day default — or run a database migration that preserves every active enrollment and its expiry).
 - Start command: `npm start`
 - **Production Environment Variables (never commit to git):**
   - `NODE_ENV=production`

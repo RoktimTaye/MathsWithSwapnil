@@ -73,6 +73,10 @@ const reduced = () =>
 
 export default function CaseStackScroll({
   cards,
+  tagline,
+  ctaLabel,
+  ctaHref,
+  countLabel,
   cursorLabel = "Open",
   onSelect,
   height = "460px",
@@ -299,10 +303,11 @@ export default function CaseStackScroll({
   const go = (d: number) => {
     const nextIdx = Math.min(Math.max(0, n - 1), Math.max(0, Math.round(state.current.target) + d));
     state.current.target = nextIdx;
+    state.current.roll = nextIdx;
     const el = cardRefs.current[nextIdx];
     if (el) {
       el.style.visibility = "visible";
-      el.focus();
+      el.focus({ preventScroll: true });
     }
   };
 
@@ -417,11 +422,21 @@ export default function CaseStackScroll({
       </div>
 
       <div className="cs-label cs-left" aria-live="polite">
-        <span className="cs-mono">{hover >= 0 ? card?.category : `${shown + 1} / ${n}`}</span>
-        <span className="cs-big">{card?.title}</span>
+        <span className="cs-mono">
+          {hover >= 0 ? card?.category : countLabel || `${shown + 1} / ${n}`}
+        </span>
+        <span className="cs-big">
+          {tagline ? `${tagline[0]} ${tagline[1]}` : card?.title}
+        </span>
       </div>
       <div className="cs-label cs-right">
-        <span className="cs-mono">Swipe or scroll</span>
+        {ctaLabel && ctaHref ? (
+          <Link href={ctaHref} className="cs-mono pointer-events-auto underline">
+            {ctaLabel}
+          </Link>
+        ) : (
+          <span className="cs-mono">Swipe or scroll</span>
+        )}
       </div>
 
       <div ref={cursorRef} className="cs-cursor" aria-hidden="true">
@@ -434,7 +449,7 @@ export default function CaseStackScroll({
 const CSS = `
 .cs-root{position:relative;height:var(--cs-h);min-height:380px;width:100%;overflow:hidden;background:transparent;color:var(--color-collage-ink,var(--color-ink));font-family:var(--font-body);container:cs/inline-size;user-select:none;-webkit-user-select:none}
 .cs-root img{max-width:none}
-.cs-stage{position:absolute;inset:0;perspective:1100px;perspective-origin:50% 0%;touch-action:pan-y}
+.cs-stage{position:absolute;inset:0;perspective:1100px;perspective-origin:50% 0%;touch-action:pan-y pinch-zoom}
 .cs-card{position:absolute;left:50%;top:72%;width:var(--cs-cw);height:var(--cs-ch);margin-top:calc(var(--cs-ch) / -2);padding:0;border:var(--rule-hair) solid var(--color-collage-rule,var(--color-rule-2));border-radius:var(--radius-sm);overflow:hidden;background:var(--color-collage-card,var(--color-surface-card));cursor:pointer;transform-origin:50% 50%;backface-visibility:hidden;will-change:transform;outline:none;box-shadow:0 -1px 0 rgb(0 0 0 / .08),0 18px 36px -18px rgb(0 0 0 / .45)}
 .cs-card::after{content:"";position:absolute;inset:0;background:#000;opacity:var(--cs-shade,0);pointer-events:none;transition:opacity .2s}
 .cs-card:focus-visible{outline:2px solid var(--color-accent);outline-offset:4px}
